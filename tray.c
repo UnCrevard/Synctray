@@ -1,6 +1,6 @@
 /**
  * @file tray.c
- * @brief Implementation de l'icone haute definition du system tray (32-bit ARGB antialiasee)
+ * @brief Implementation de l'icone haute definition du system tray (32-bit ARGB & Unicode)
  */
 #include "tray.h"
 #include <stdio.h>
@@ -59,10 +59,8 @@ static HICON create_hd_tray_icon(COLORREF primary_color, COLORREF accent_color, 
             int idx = y * size + x;
 
             if (dist > outer_radius + 0.8f) {
-                /* Totalement transparent */
                 pPixels[idx] = 0x00000000;
             } else {
-                /* Calcul de la transparence alpha sur le pourtour exterieur */
                 float alpha = 1.0f;
                 if (dist > outer_radius - 0.8f) {
                     alpha = (outer_radius + 0.8f - dist) / 1.6f;
@@ -72,19 +70,16 @@ static HICON create_hd_tray_icon(COLORREF primary_color, COLORREF accent_color, 
 
                 BYTE curR, curG, curB;
                 if (dist >= inner_radius) {
-                    /* Anneau exterieur d'accentuation */
                     curR = rAcc;
                     curG = gAcc;
                     curB = bAcc;
                 } else {
-                    /* Corps interieur du disque */
                     curR = rMain;
                     curG = gMain;
                     curB = bMain;
                 }
 
                 DWORD aVal = (DWORD)(alpha * 255.0f);
-                /* Pre-multiplication alpha standard Win32 32-bit ARGB */
                 DWORD rVal = (DWORD)(curR * alpha);
                 DWORD gVal = (DWORD)(curG * alpha);
                 DWORD bVal = (DWORD)(curB * alpha);
@@ -94,7 +89,7 @@ static HICON create_hd_tray_icon(COLORREF primary_color, COLORREF accent_color, 
         }
     }
 
-    /* Dessin des glyphes vectoriels haute definition par-dessus */
+    /* Dessin des glyphes vectoriels haute definition */
     HBITMAP hOldBm = (HBITMAP)SelectObject(hdcMem, hbmColor);
     SetBkMode(hdcMem, TRANSPARENT);
 
@@ -169,7 +164,6 @@ static HICON create_hd_tray_icon(COLORREF primary_color, COLORREF accent_color, 
 
     SelectObject(hdcMem, hOldBm);
 
-    /* Construction de l'icone avec canal alpha direct */
     ICONINFO ii = {0};
     ii.fIcon = TRUE;
     ii.xHotspot = 0;
@@ -187,6 +181,11 @@ static HICON create_hd_tray_icon(COLORREF primary_color, COLORREF accent_color, 
     return hIcon;
 }
 
+static void set_tooltip_utf8(TrayManager* tray, const char* utf8_text) {
+    if (!tray || !utf8_text) return;
+    MultiByteToWideChar(CP_UTF8, 0, utf8_text, -1, tray->nid.szTip, sizeof(tray->nid.szTip) / sizeof(WCHAR));
+}
+
 BOOL tray_init(TrayManager* tray, HWND hWnd, HINSTANCE hInst) {
     if (!tray || !hWnd) return FALSE;
     memset(tray, 0, sizeof(TrayManager));
@@ -198,32 +197,25 @@ BOOL tray_init(TrayManager* tray, HWND hWnd, HINSTANCE hInst) {
     int cx = GetSystemMetrics(SM_CXSMICON);
     int iconSize = (cx > 0) ? cx : 16;
     if (iconSize < 32) {
-        /* Haute resolution 32x32 minimum pour une nettete absolue dans le tray Windows */
         iconSize = 32;
     }
     tray->iconSize = iconSize;
 
     /* Generation des icones HD avec antialiasing */
-    /* Idle: Bleu Syncthing #1288FF avec anneau Cyan #38BDF8 */
-    tray->hIconIdle = create_hd_tray_icon(RGB(18, 136, 255), RGB(56, 189, 248), 0, iconSize);
-    /* Syncing: Ambre #F59E0B avec anneau dore #FBBF24 */
+    tray->hIconIdle    = create_hd_tray_icon(RGB(18, 136, 255), RGB(56, 189, 248), 0, iconSize);
     tray->hIconSyncing = create_hd_tray_icon(RGB(245, 158, 11), RGB(251, 191, 36), 1, iconSize);
-    /* Error: Rouge vif #EF4444 */
-    tray->hIconError = create_hd_tray_icon(RGB(239, 68, 68), RGB(248, 113, 113), 2, iconSize);
-    /* Paused: Gris ardoise #64748B */
-    tray->hIconPaused = create_hd_tray_icon(RGB(100, 116, 139), RGB(148, 163, 184), 3, iconSize);
+    tray->hIconError   = create_hd_tray_icon(RGB(239, 68, 68), RGB(248, 113, 113), 2, iconSize);
+    tray->hIconPaused  = create_hd_tray_icon(RGB(100, 116, 139), RGB(148, 163, 184), 3, iconSize);
 
-    tray->nid.cbSize = sizeof(NOTIFYICONDATAA);
+    tray->nid.cbSize = sizeof(NOTIFYICONDATAW);
     tray->nid.hWnd = hWnd;
     tray->nid.uID = ID_TRAY_ICON;
-    /* Remarque capitale : AUCUN flag NIF_INFO ici ! Cela empeche Windows d'envoyer des notifications
-       intrusives et d'encombrer le Centre de notifications Windows. */
     tray->nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     tray->nid.uCallbackMessage = WM_TRAYICON;
     tray->nid.hIcon = tray->hIconIdle;
-    strncpy(tray->nid.szTip, "Syncthing Tray - Synchronise", sizeof(tray->nid.szTip) - 1);
+    set_tooltip_utf8(tray, "Syncthing Tray - Synchronisé");
 
-    BOOL res = Shell_NotifyIconA(NIM_ADD, &tray->nid);
+    BOOL res = Shell_NotifyIconW(NIM_ADD, &tray->nid);
     if (res) {
         tray->isVisible = 1;
         tray->currentState = ST_STATE_IDLE;
@@ -235,7 +227,7 @@ void tray_cleanup(TrayManager* tray) {
     if (!tray) return;
 
     if (tray->isVisible) {
-        Shell_NotifyIconA(NIM_DELETE, &tray->nid);
+        Shell_NotifyIconW(NIM_DELETE, &tray->nid);
         tray->isVisible = 0;
     }
 
@@ -252,36 +244,39 @@ void tray_update_state(TrayManager* tray, SyncthingGlobalState state, double dow
     tray->nid.uFlags = NIF_ICON | NIF_TIP;
 
     switch (state) {
-        case ST_STATE_SYNCING:
+        case ST_STATE_SYNCING: {
             tray->nid.hIcon = tray->hIconSyncing;
-            snprintf(tray->nid.szTip, sizeof(tray->nid.szTip),
-                     "Syncthing - Synchronisation\nRecep: %.1f Ko/s | Envoi: %.1f Ko/s",
+            char tipBuf[128];
+            snprintf(tipBuf, sizeof(tipBuf),
+                     "Syncthing - Synchronisation\nRécep: %.1f Ko/s | Envoi: %.1f Ko/s",
                      down_rate / 1024.0, up_rate / 1024.0);
+            set_tooltip_utf8(tray, tipBuf);
             break;
+        }
 
         case ST_STATE_ERROR:
             tray->nid.hIcon = tray->hIconError;
-            strncpy(tray->nid.szTip, "Syncthing - Probleme de synchronisation detecte", sizeof(tray->nid.szTip) - 1);
+            set_tooltip_utf8(tray, "Syncthing - Problème de synchronisation détecté");
             break;
 
         case ST_STATE_PAUSED:
             tray->nid.hIcon = tray->hIconPaused;
-            strncpy(tray->nid.szTip, "Syncthing - Synchronisation suspendue (Pause)", sizeof(tray->nid.szTip) - 1);
+            set_tooltip_utf8(tray, "Syncthing - Synchronisation suspendue (Pause)");
             break;
 
         case ST_STATE_OFFLINE:
             tray->nid.hIcon = tray->hIconError;
-            strncpy(tray->nid.szTip, "Syncthing - Hors ligne (API inaccessible)", sizeof(tray->nid.szTip) - 1);
+            set_tooltip_utf8(tray, "Syncthing - Hors ligne (API inaccessible)");
             break;
 
         case ST_STATE_IDLE:
         default:
             tray->nid.hIcon = tray->hIconIdle;
-            strncpy(tray->nid.szTip, "Syncthing Tray - Synchronise et a jour", sizeof(tray->nid.szTip) - 1);
+            set_tooltip_utf8(tray, "Syncthing Tray - Synchronisé et à jour");
             break;
     }
 
-    Shell_NotifyIconA(NIM_MODIFY, &tray->nid);
+    Shell_NotifyIconW(NIM_MODIFY, &tray->nid);
 }
 
 void tray_show_context_menu(TrayManager* tray, int is_paused) {
@@ -293,19 +288,19 @@ void tray_show_context_menu(TrayManager* tray, int is_paused) {
     HMENU hMenu = CreatePopupMenu();
     if (!hMenu) return;
 
-    AppendMenuA(hMenu, MF_STRING, IDM_OPEN_WEBUI, "Ouvrir Syncthing Web UI");
-    AppendMenuA(hMenu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(hMenu, MF_STRING, IDM_OPEN_WEBUI, L"Ouvrir Syncthing Web UI");
+    AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
 
     if (is_paused) {
-        AppendMenuA(hMenu, MF_STRING, IDM_TOGGLE_PAUSE, "Reprendre la synchronisation");
+        AppendMenuW(hMenu, MF_STRING, IDM_TOGGLE_PAUSE, L"Reprendre la synchronisation");
     } else {
-        AppendMenuA(hMenu, MF_STRING, IDM_TOGGLE_PAUSE, "Suspendre la synchronisation");
+        AppendMenuW(hMenu, MF_STRING, IDM_TOGGLE_PAUSE, L"Suspendre la synchronisation");
     }
 
-    AppendMenuA(hMenu, MF_STRING, IDM_RELOAD_CONFIG, "Recharger la configuration (config.ini)");
-    AppendMenuA(hMenu, MF_SEPARATOR, 0, NULL);
-    AppendMenuA(hMenu, MF_STRING, IDM_ABOUT, "A propos de Syncthing Tray");
-    AppendMenuA(hMenu, MF_STRING, IDM_EXIT, "Quitter");
+    AppendMenuW(hMenu, MF_STRING, IDM_RELOAD_CONFIG, L"Recharger la configuration (config.ini)");
+    AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(hMenu, MF_STRING, IDM_ABOUT, L"À propos de Syncthing Tray");
+    AppendMenuW(hMenu, MF_STRING, IDM_EXIT, L"Quitter");
 
     SetForegroundWindow(tray->hWnd);
     TrackPopupMenu(hMenu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_RIGHTALIGN,

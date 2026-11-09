@@ -1,10 +1,10 @@
 /**
  * @file ui_bubble.c
- * @brief Implementation de la bulle d'information flottante non-intrusive
+ * @brief Implementation de la bulle d'information flottante non-intrusive Unicode
  *
- * Fenetre Win32 ultra-legere creee avec WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW.
- * N'utilise PAS Shell_NotifyIcon(NIF_INFO) afin de ne jamais creer de notification
- * dans le Centre de notifications Windows et de ne pas interrompre l'utilisateur.
+ * Utilise l'API Unicode Windows (DrawTextW, MultiByteToWideChar CP_UTF8)
+ * pour un support parfait des accents francais, des caracteres speciaux et des
+ * chemins de fichiers internationaux renvoyes par l'API REST Syncthing.
  */
 #define WIN32_LEAN_AND_MEAN
 #include "ui_bubble.h"
@@ -83,33 +83,47 @@ static LRESULT CALLBACK BubbleWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
             RoundRect(hdcMem, 12, 16, 46, 50, 10, 10);
             DeleteObject(hBadgeBrush);
 
-            /* Glyphe interieur du badge */
+            /* Conversion UTF-8 vers UTF-16 (Unicode natif Windows) */
+            WCHAR wTitle[128] = {0};
+            WCHAR wMessage[512] = {0};
+
+            if (b && b->title[0]) {
+                MultiByteToWideChar(CP_UTF8, 0, b->title, -1, wTitle, 128);
+            } else {
+                wcscpy(wTitle, L"Syncthing");
+            }
+
+            if (b && b->message[0]) {
+                MultiByteToWideChar(CP_UTF8, 0, b->message, -1, wMessage, 512);
+            }
+
+            /* Glyphe interieur du badge en Unicode pur : coche L'\x2713' ou '!' */
             SetBkMode(hdcMem, TRANSPARENT);
             SetTextColor(hdcMem, RGB(255, 255, 255));
             if (b && b->hFontBadge) {
                 HFONT hOldF = (HFONT)SelectObject(hdcMem, b->hFontBadge);
                 RECT rcBadge = {12, 16, 46, 50};
-                const char* glyph = (b && b->is_error) ? "!" : "\xE2\x9C\x93"; /* Coche UTF-8 ou 'V' */
-                DrawTextA(hdcMem, (b && b->is_error) ? "!" : "OK", -1, &rcBadge, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                const WCHAR* glyphW = (b && b->is_error) ? L"!" : L"\x2713";
+                DrawTextW(hdcMem, glyphW, -1, &rcBadge, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
                 SelectObject(hdcMem, hOldF);
             }
 
-            /* Titre en gras */
+            /* Titre en gras avec DrawTextW */
             if (b && b->hFontTitle) {
                 HFONT hOldF = (HFONT)SelectObject(hdcMem, b->hFontTitle);
                 SetTextColor(hdcMem, (b && b->is_error) ? RGB(248, 113, 113) : RGB(248, 250, 252));
                 RECT rcTitle = {56, 12, rc.right - 12, 32};
-                DrawTextA(hdcMem, b->title[0] ? b->title : "Syncthing", -1, &rcTitle,
+                DrawTextW(hdcMem, wTitle, -1, &rcTitle,
                           DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
                 SelectObject(hdcMem, hOldF);
             }
 
-            /* Texte descriptif (nom de fichier ou message d'erreur) */
+            /* Texte descriptif avec DrawTextW (chemins, accents é, è, ç, à, etc.) */
             if (b && b->hFontText) {
                 HFONT hOldF = (HFONT)SelectObject(hdcMem, b->hFontText);
                 SetTextColor(hdcMem, RGB(203, 213, 225));
                 RECT rcText = {56, 34, rc.right - 12, rc.bottom - 8};
-                DrawTextA(hdcMem, b->message[0] ? b->message : "", -1, &rcText,
+                DrawTextW(hdcMem, wMessage, -1, &rcText,
                           DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
                 SelectObject(hdcMem, hOldF);
             }
@@ -136,7 +150,6 @@ BOOL ui_bubble_init(InfoBubble* bubble, HINSTANCE hInst) {
     bubble->hInstance = hInst;
     g_activeBubble = bubble;
 
-    /* Enregistrement de la classe de fenetre pour la bulle */
     WNDCLASSEXA wc = {0};
     wc.cbSize = sizeof(WNDCLASSEXA);
     wc.lpfnWndProc = BubbleWndProc;
@@ -146,16 +159,16 @@ BOOL ui_bubble_init(InfoBubble* bubble, HINSTANCE hInst) {
 
     RegisterClassExA(&wc);
 
-    /* Polices Segoe UI claires */
-    bubble->hFontTitle = CreateFontA(-14, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+    /* Polices Segoe UI avec support complet Unicode ClearType */
+    bubble->hFontTitle = CreateFontW(-14, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                    CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
-    bubble->hFontText = CreateFontA(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                    CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    bubble->hFontText = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                   CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
-    bubble->hFontBadge = CreateFontA(-13, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+                                   CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    bubble->hFontBadge = CreateFontW(-14, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                    CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
+                                    CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
 
     /* Creation de la fenetre avec WS_EX_NOACTIVATE : ne vole jamais le focus */
     bubble->hWnd = CreateWindowExA(
@@ -168,7 +181,6 @@ BOOL ui_bubble_init(InfoBubble* bubble, HINSTANCE hInst) {
     );
 
     if (bubble->hWnd) {
-        /* Appliquer une region arrondie a la fenetre */
         HRGN hRgn = CreateRoundRectRgn(0, 0, BUBBLE_WIDTH, BUBBLE_HEIGHT, 12, 12);
         SetWindowRgn(bubble->hWnd, hRgn, TRUE);
     }
@@ -209,14 +221,12 @@ void ui_bubble_show(InfoBubble* bubble, const char* title, const char* message, 
     SetWindowPos(bubble->hWnd, HWND_TOPMOST, posX, posY, BUBBLE_WIDTH, BUBBLE_HEIGHT,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
 
-    /* Afficher sans voler le focus de l'application active */
     ShowWindow(bubble->hWnd, SW_SHOWNOACTIVATE);
     bubble->isVisible = 1;
 
     InvalidateRect(bubble->hWnd, NULL, TRUE);
     UpdateWindow(bubble->hWnd);
 
-    /* Reinitialiser le minuteur d'auto-fermeture (par defaut 2500ms) */
     KillTimer(bubble->hWnd, TIMER_AUTO_HIDE);
     SetTimer(bubble->hWnd, TIMER_AUTO_HIDE, duration_ms > 0 ? duration_ms : 2500, NULL);
 }

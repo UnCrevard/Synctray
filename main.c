@@ -125,8 +125,8 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                     RecentSyncedFile* latest = &snap.recent_files[0];
                     char bubbleMsg[300];
                     snprintf(bubbleMsg, sizeof(bubbleMsg), "Dossier : %s\n%s", latest->folder, latest->filename);
-                    /* Bulle flottante discrete qui ne s'enregistre PAS dans le Centre de notifications */
-                    ui_bubble_show(&g_bubble, "Syncthing \xE2\x80\xA2 Fichier recu", bubbleMsg, 0, g_config.balloon_timeout_ms);
+                    /* Bulle flottante discrete Unicode sans pollution du Centre de notifications */
+                    ui_bubble_show(&g_bubble, "Syncthing • Fichier reçu", bubbleMsg, 0, g_config.balloon_timeout_ms);
                 }
             }
             ui_flyout_refresh(&g_flyout);
@@ -139,8 +139,8 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                 SyncthingSnapshot snap;
                 syncthing_copy_snapshot(&g_client, &snap);
                 const char* errMsg = snap.recent_count > 0 && snap.recent_files[0].is_error
-                                     ? snap.recent_files[0].error_msg : "Erreur rencontree lors du transfert.";
-                ui_bubble_show(&g_bubble, "Syncthing \xE2\x80\xA2 Alerte", errMsg, 1, g_config.balloon_timeout_ms);
+                                     ? snap.recent_files[0].error_msg : "Erreur rencontrée lors du transfert.";
+                ui_bubble_show(&g_bubble, "Syncthing • Alerte synchronisation", errMsg, 1, g_config.balloon_timeout_ms);
             }
             tray_update_state(&g_tray, ST_STATE_ERROR, 0, 0);
             ui_flyout_refresh(&g_flyout);
@@ -185,20 +185,21 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
 
                 case IDM_RELOAD_CONFIG:
                     config_load(&g_config);
-                    ui_bubble_show(&g_bubble, "Syncthing Tray", "Configuration config.ini rechargee.", 0, 2000);
+                    ui_bubble_show(&g_bubble, "Syncthing Tray", "Configuration config.ini rechargée.", 0, 2000);
                     break;
 
                 case IDM_ABOUT:
-                    MessageBoxA(hWnd,
-                        "Syncthing Tray (Win32 MinGW64 en C pur)\n\n"
-                        "Application ultra-legere sans dependance externe.\n"
-                        "- Surveillance en temps reel via l'API integree\n"
-                        "- Icone HD haute definition (32-bit ARGB)\n"
-                        "- Bulles d'info discretes sans notification Windows intrusive\n"
-                        "- Panneau volant avec vitesses et controle rapide\n"
-                        "- Cle API et reglages definis dans config.ini\n\n"
-                        "Developpe avec WinINet, GDI et Shell32.",
-                        "A propos de Syncthing Tray",
+                    MessageBoxW(hWnd,
+                        L"Syncthing Tray (Win32 MinGW64 en C pur)\n\n"
+                        L"Application ultra-légère sans dépendance externe.\n"
+                        L"- Support natif Unicode complet (UTF-8 / UTF-16)\n"
+                        L"- Surveillance en temps réel via l'API intégrée\n"
+                        L"- Icône HD haute définition (32-bit ARGB antialiasée)\n"
+                        L"- Bulles d'info discrètes sans notification Windows intrusive\n"
+                        L"- Panneau volant avec vitesses et contrôle rapide\n"
+                        L"- Clé API et réglages définis dans config.ini\n\n"
+                        L"Développé avec WinINet, GDI et Shell32.",
+                        L"À propos de Syncthing Tray",
                         MB_OK | MB_ICONINFORMATION);
                     break;
 

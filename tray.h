@@ -1,6 +1,6 @@
 /**
  * @file tray.h
- * @brief Gestion de l'icone haute definition dans la barre de notification systeme (System Tray)
+ * @brief Gestion de l'icone haute definition dans la barre de notification systeme (System Tray Unicode)
  */
 #ifndef TRAY_H
 #define TRAY_H
@@ -19,11 +19,11 @@
 #define IDM_ABOUT           2004
 #define IDM_EXIT            2005
 
-/* Gestionnaire du Tray */
+/* Gestionnaire du Tray en Unicode pur (NOTIFYICONDATAW) */
 typedef struct {
     HWND hWnd;
     HINSTANCE hInstance;
-    NOTIFYICONDATAA nid;
+    NOTIFYICONDATAW nid;
     HICON hIconIdle;
     HICON hIconSyncing;
     HICON hIconError;
@@ -37,7 +37,7 @@ typedef struct {
 BOOL tray_init(TrayManager* tray, HWND hWnd, HINSTANCE hInst);
 void tray_cleanup(TrayManager* tray);
 
-/* Mise a jour de l'etat de l'icone et du tooltip */
+/* Mise a jour de l'etat de l'icone et du tooltip Unicode */
 void tray_update_state(TrayManager* tray, SyncthingGlobalState state, double down_rate, double up_rate);
 
 /* Affichage du menu contextuel lors du clic droit */
