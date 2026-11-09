@@ -1,0 +1,229 @@
+/**
+ * @file ui_bubble.c
+ * @brief Implementation de la bulle d'information flottante non-intrusive
+ *
+ * Fenetre Win32 ultra-legere creee avec WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW.
+ * N'utilise PAS Shell_NotifyIcon(NIF_INFO) afin de ne jamais creer de notification
+ * dans le Centre de notifications Windows et de ne pas interrompre l'utilisateur.
+ */
+#define WIN32_LEAN_AND_MEAN
+#include "ui_bubble.h"
+#include <stdio.h>
+#include <string.h>
+
+#define BUBBLE_CLASS_NAME "SyncthingBubbleWndClass"
+#define TIMER_AUTO_HIDE 101
+
+static InfoBubble* g_activeBubble = NULL;
+
+/* Calcul de l'emplacement au-dessus de la barre des taches (coin inferieur droit) */
+static void calculate_bubble_position(int* out_x, int* out_y) {
+    RECT rcWork;
+    SystemParametersInfoA(SPI_GETWORKAREA, 0, &rcWork, 0);
+
+    /* Marge de 16px par rapport au bord de l'ecran/barre des taches */
+    *out_x = rcWork.right - BUBBLE_WIDTH - 16;
+    *out_y = rcWork.bottom - BUBBLE_HEIGHT - 12;
+
+    /* Securite si resolution tres faible */
+    if (*out_x < rcWork.left) *out_x = rcWork.left + 8;
+    if (*out_y < rcWork.top)  *out_y = rcWork.top + 8;
+}
+
+/* Procedure de fenetre pour la bulle */
+static LRESULT CALLBACK BubbleWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    InfoBubble* b = g_activeBubble;
+
+    switch (msg) {
+        case WM_ERASEBKGND:
+            return 1; /* Anti-scintillement */
+
+        case WM_TIMER:
+            if (wParam == TIMER_AUTO_HIDE) {
+                KillTimer(hWnd, TIMER_AUTO_HIDE);
+                ShowWindow(hWnd, SW_HIDE);
+                if (b) b->isVisible = 0;
+            }
+            return 0;
+
+        case WM_LBUTTONUP:
+            /* Clic gauche : fermer immediatement la bulle sans gener */
+            KillTimer(hWnd, TIMER_AUTO_HIDE);
+            ShowWindow(hWnd, SW_HIDE);
+            if (b) b->isVisible = 0;
+            return 0;
+
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC hdc = BeginPaint(hWnd, &ps);
+            if (!hdc) return 0;
+
+            RECT rc;
+            GetClientRect(hWnd, &rc);
+
+            /* Double-buffering GDI pour un affichage parfaitement fluide */
+            HDC hdcMem = CreateCompatibleDC(hdc);
+            HBITMAP hbmMem = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+            HBITMAP hOldBm = (HBITMAP)SelectObject(hdcMem, hbmMem);
+
+            /* Fond sombre moderne ardoise #18202F */
+            HBRUSH hBgBrush = CreateSolidBrush(RGB(24, 32, 47));
+            HPEN hBorderPen = CreatePen(PS_SOLID, 1, RGB(51, 65, 85));
+            SelectObject(hdcMem, hBgBrush);
+            SelectObject(hdcMem, hBorderPen);
+            RoundRect(hdcMem, 0, 0, rc.right, rc.bottom, 12, 12);
+            DeleteObject(hBgBrush);
+            DeleteObject(hBorderPen);
+
+            /* Badge colore a gauche (icone) */
+            COLORREF badgeColor = (b && b->is_error) ? RGB(239, 68, 68) : RGB(18, 136, 255);
+            HBRUSH hBadgeBrush = CreateSolidBrush(badgeColor);
+            SelectObject(hdcMem, hBadgeBrush);
+            SelectObject(hdcMem, GetStockObject(NULL_PEN));
+            RoundRect(hdcMem, 12, 16, 46, 50, 10, 10);
+            DeleteObject(hBadgeBrush);
+
+            /* Glyphe interieur du badge */
+            SetBkMode(hdcMem, TRANSPARENT);
+            SetTextColor(hdcMem, RGB(255, 255, 255));
+            if (b && b->hFontBadge) {
+                HFONT hOldF = (HFONT)SelectObject(hdcMem, b->hFontBadge);
+                RECT rcBadge = {12, 16, 46, 50};
+                const char* glyph = (b && b->is_error) ? "!" : "\xE2\x9C\x93"; /* Coche UTF-8 ou 'V' */
+                DrawTextA(hdcMem, (b && b->is_error) ? "!" : "OK", -1, &rcBadge, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                SelectObject(hdcMem, hOldF);
+            }
+
+            /* Titre en gras */
+            if (b && b->hFontTitle) {
+                HFONT hOldF = (HFONT)SelectObject(hdcMem, b->hFontTitle);
+                SetTextColor(hdcMem, (b && b->is_error) ? RGB(248, 113, 113) : RGB(248, 250, 252));
+                RECT rcTitle = {56, 12, rc.right - 12, 32};
+                DrawTextA(hdcMem, b->title[0] ? b->title : "Syncthing", -1, &rcTitle,
+                          DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+                SelectObject(hdcMem, hOldF);
+            }
+
+            /* Texte descriptif (nom de fichier ou message d'erreur) */
+            if (b && b->hFontText) {
+                HFONT hOldF = (HFONT)SelectObject(hdcMem, b->hFontText);
+                SetTextColor(hdcMem, RGB(203, 213, 225));
+                RECT rcText = {56, 34, rc.right - 12, rc.bottom - 8};
+                DrawTextA(hdcMem, b->message[0] ? b->message : "", -1, &rcText,
+                          DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
+                SelectObject(hdcMem, hOldF);
+            }
+
+            /* Copie du tampon vers l'ecran */
+            BitBlt(hdc, 0, 0, rc.right, rc.bottom, hdcMem, 0, 0, SRCCOPY);
+
+            SelectObject(hdcMem, hOldBm);
+            DeleteObject(hbmMem);
+            DeleteDC(hdcMem);
+
+            EndPaint(hWnd, &ps);
+            return 0;
+        }
+
+        default:
+            return DefWindowProcA(hWnd, msg, wParam, lParam);
+    }
+}
+
+BOOL ui_bubble_init(InfoBubble* bubble, HINSTANCE hInst) {
+    if (!bubble) return FALSE;
+    memset(bubble, 0, sizeof(InfoBubble));
+    bubble->hInstance = hInst;
+    g_activeBubble = bubble;
+
+    /* Enregistrement de la classe de fenetre pour la bulle */
+    WNDCLASSEXA wc = {0};
+    wc.cbSize = sizeof(WNDCLASSEXA);
+    wc.lpfnWndProc = BubbleWndProc;
+    wc.hInstance = hInst;
+    wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+    wc.lpszClassName = BUBBLE_CLASS_NAME;
+
+    RegisterClassExA(&wc);
+
+    /* Polices Segoe UI claires */
+    bubble->hFontTitle = CreateFontA(-14, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+                                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                    CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
+    bubble->hFontText = CreateFontA(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                   DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                   CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
+    bubble->hFontBadge = CreateFontA(-13, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+                                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                    CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
+
+    /* Creation de la fenetre avec WS_EX_NOACTIVATE : ne vole jamais le focus */
+    bubble->hWnd = CreateWindowExA(
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        BUBBLE_CLASS_NAME,
+        "Syncthing Info Bubble",
+        WS_POPUP,
+        0, 0, BUBBLE_WIDTH, BUBBLE_HEIGHT,
+        NULL, NULL, hInst, NULL
+    );
+
+    if (bubble->hWnd) {
+        /* Appliquer une region arrondie a la fenetre */
+        HRGN hRgn = CreateRoundRectRgn(0, 0, BUBBLE_WIDTH, BUBBLE_HEIGHT, 12, 12);
+        SetWindowRgn(bubble->hWnd, hRgn, TRUE);
+    }
+
+    return (bubble->hWnd != NULL);
+}
+
+void ui_bubble_cleanup(InfoBubble* bubble) {
+    if (!bubble) return;
+
+    if (bubble->hWnd) {
+        KillTimer(bubble->hWnd, TIMER_AUTO_HIDE);
+        DestroyWindow(bubble->hWnd);
+        bubble->hWnd = NULL;
+    }
+
+    if (bubble->hFontTitle) { DeleteObject(bubble->hFontTitle); bubble->hFontTitle = NULL; }
+    if (bubble->hFontText)  { DeleteObject(bubble->hFontText);  bubble->hFontText = NULL; }
+    if (bubble->hFontBadge) { DeleteObject(bubble->hFontBadge); bubble->hFontBadge = NULL; }
+
+    UnregisterClassA(BUBBLE_CLASS_NAME, bubble->hInstance);
+    g_activeBubble = NULL;
+}
+
+void ui_bubble_show(InfoBubble* bubble, const char* title, const char* message, int is_error, UINT duration_ms) {
+    if (!bubble || !bubble->hWnd) return;
+
+    bubble->is_error = is_error;
+    strncpy(bubble->title, title ? title : "Syncthing", sizeof(bubble->title) - 1);
+    bubble->title[sizeof(bubble->title) - 1] = '\0';
+
+    strncpy(bubble->message, message ? message : "", sizeof(bubble->message) - 1);
+    bubble->message[sizeof(bubble->message) - 1] = '\0';
+
+    int posX = 0, posY = 0;
+    calculate_bubble_position(&posX, &posY);
+
+    SetWindowPos(bubble->hWnd, HWND_TOPMOST, posX, posY, BUBBLE_WIDTH, BUBBLE_HEIGHT,
+                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
+
+    /* Afficher sans voler le focus de l'application active */
+    ShowWindow(bubble->hWnd, SW_SHOWNOACTIVATE);
+    bubble->isVisible = 1;
+
+    InvalidateRect(bubble->hWnd, NULL, TRUE);
+    UpdateWindow(bubble->hWnd);
+
+    /* Reinitialiser le minuteur d'auto-fermeture (par defaut 2500ms) */
+    KillTimer(bubble->hWnd, TIMER_AUTO_HIDE);
+    SetTimer(bubble->hWnd, TIMER_AUTO_HIDE, duration_ms > 0 ? duration_ms : 2500, NULL);
+}
+
+void ui_bubble_hide(InfoBubble* bubble) {
+    if (!bubble || !bubble->hWnd) return;
+    KillTimer(bubble->hWnd, TIMER_AUTO_HIDE);
+    ShowWindow(bubble->hWnd, SW_HIDE);
+    bubble->isVisible = 0;
+}

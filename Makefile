@@ -6,7 +6,7 @@ WINDRES ?= windres
 
 TARGET = SyncTray.exe
 
-SRCS = main.c config.c syncthing_api.c tray.c ui_flyout.c
+SRCS = main.c config.c syncthing_api.c tray.c ui_flyout.c ui_bubble.c
 OBJS = $(SRCS:.c=.o) resource.o
 
 CFLAGS = -O2 -Wall -Wextra -std=c99 -D_WIN32_WINNT=0x0601

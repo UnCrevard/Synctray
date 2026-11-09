@@ -3,7 +3,7 @@
  * @brief Point d'entree WinMain de Syncthing Tray pour Windows MinGW64
  *
  * Compilation :
- *   gcc -mwindows -O2 -s -o syncthing_tray.exe main.c config.c syncthing_api.c tray.c ui_flyout.c -lwininet -lcomctl32 -lgdi32 -luser32 -lshell32
+ *   gcc -mwindows -O2 -s -o SyncTray.exe main.c config.c syncthing_api.c tray.c ui_flyout.c ui_bubble.c resource.o -lwininet -lcomctl32 -lgdi32 -luser32 -lshell32
  */
 
 #define WIN32_LEAN_AND_MEAN
@@ -16,6 +16,7 @@
 #include "syncthing_api.h"
 #include "tray.h"
 #include "ui_flyout.h"
+#include "ui_bubble.h"
 
 #define MAIN_WND_CLASS "SyncthingTrayHiddenHostClass"
 
@@ -28,6 +29,7 @@ static AppConfig       g_config;
 static SyncthingClient g_client;
 static TrayManager     g_tray;
 static FlyoutWindow    g_flyout;
+static InfoBubble      g_bubble;
 static HANDLE          g_hWorkerThread = NULL;
 static volatile BOOL   g_bWorkerRunning = TRUE;
 
@@ -77,7 +79,7 @@ static DWORD WINAPI syncthing_worker_thread(LPVOID lpParam) {
 static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE: {
-            /* Initialisation du Tray */
+            /* Initialisation du Tray avec icones haute definition (32-bit ARGB) */
             if (!tray_init(&g_tray, hWnd, GetModuleHandle(NULL))) {
                 MessageBoxA(NULL, "Impossible d'initialiser l'icone dans la barre des taches.", "Erreur", MB_ICONERROR);
                 return -1;
@@ -85,6 +87,9 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
 
             /* Initialisation du panneau volant */
             ui_flyout_init(&g_flyout, GetModuleHandle(NULL), &g_client);
+
+            /* Initialisation de la bulle d'information flottante autonome (sans Action Center) */
+            ui_bubble_init(&g_bubble, GetModuleHandle(NULL));
 
             /* Lancement du thread d'arriere-plan */
             g_bWorkerRunning = TRUE;
@@ -95,7 +100,8 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         case WM_TRAYICON: {
             switch (lParam) {
                 case WM_LBUTTONUP:
-                    /* CLIC SIMPLE : basculer l'affichage du panneau volant au-dessus du tray */
+                    /* CLIC SIMPLE : fermer la bulle si active et basculer le panneau volant */
+                    ui_bubble_hide(&g_bubble);
                     ui_flyout_toggle(&g_flyout);
                     break;
 
@@ -111,15 +117,16 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         }
 
         case WM_APP_FILE_SYNCED: {
-            /* Un nouveau fichier a ete synchronise avec succes */
+            /* Un nouveau fichier a ete synchronise : afficher une bulle d'info discrete */
             if (g_config.notify_new_files) {
                 SyncthingSnapshot snap;
                 syncthing_copy_snapshot(&g_client, &snap);
                 if (snap.recent_count > 0) {
                     RecentSyncedFile* latest = &snap.recent_files[0];
-                    char balloonMsg[300];
-                    snprintf(balloonMsg, sizeof(balloonMsg), "Fichier : %s\nDossier : %s", latest->filename, latest->folder);
-                    tray_show_balloon(&g_tray, "Syncthing - Fichier synchronise", balloonMsg, NIIF_INFO, g_config.balloon_timeout_ms);
+                    char bubbleMsg[300];
+                    snprintf(bubbleMsg, sizeof(bubbleMsg), "Dossier : %s\n%s", latest->folder, latest->filename);
+                    /* Bulle flottante discrete qui ne s'enregistre PAS dans le Centre de notifications */
+                    ui_bubble_show(&g_bubble, "Syncthing \xE2\x80\xA2 Fichier recu", bubbleMsg, 0, g_config.balloon_timeout_ms);
                 }
             }
             ui_flyout_refresh(&g_flyout);
@@ -127,13 +134,13 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         }
 
         case WM_APP_SYNC_ERROR: {
-            /* Erreur survenue pendant la synchronisation */
+            /* Erreur survenue pendant la synchronisation : bulle discrete d'alerte */
             if (g_config.notify_errors) {
                 SyncthingSnapshot snap;
                 syncthing_copy_snapshot(&g_client, &snap);
                 const char* errMsg = snap.recent_count > 0 && snap.recent_files[0].is_error
                                      ? snap.recent_files[0].error_msg : "Erreur rencontree lors du transfert.";
-                tray_show_balloon(&g_tray, "Syncthing - Probleme de synchronisation", errMsg, NIIF_ERROR, g_config.balloon_timeout_ms);
+                ui_bubble_show(&g_bubble, "Syncthing \xE2\x80\xA2 Alerte", errMsg, 1, g_config.balloon_timeout_ms);
             }
             tray_update_state(&g_tray, ST_STATE_ERROR, 0, 0);
             ui_flyout_refresh(&g_flyout);
@@ -178,7 +185,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
 
                 case IDM_RELOAD_CONFIG:
                     config_load(&g_config);
-                    tray_show_balloon(&g_tray, "Syncthing Tray", "Configuration config.ini rechargee.", NIIF_INFO, 2000);
+                    ui_bubble_show(&g_bubble, "Syncthing Tray", "Configuration config.ini rechargee.", 0, 2000);
                     break;
 
                 case IDM_ABOUT:
@@ -186,7 +193,8 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                         "Syncthing Tray (Win32 MinGW64 en C pur)\n\n"
                         "Application ultra-legere sans dependance externe.\n"
                         "- Surveillance en temps reel via l'API integree\n"
-                        "- Notifications tray des nouveaux fichiers et erreurs\n"
+                        "- Icone HD haute definition (32-bit ARGB)\n"
+                        "- Bulles d'info discretes sans notification Windows intrusive\n"
                         "- Panneau volant avec vitesses et controle rapide\n"
                         "- Cle API et reglages definis dans config.ini\n\n"
                         "Developpe avec WinINet, GDI et Shell32.",
@@ -209,6 +217,7 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
                 g_hWorkerThread = NULL;
             }
 
+            ui_bubble_cleanup(&g_bubble);
             ui_flyout_cleanup(&g_flyout);
             tray_cleanup(&g_tray);
             syncthing_client_close(&g_client);
