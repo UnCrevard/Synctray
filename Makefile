@@ -23,6 +23,7 @@ $(TARGET): $(OBJS)
 	@echo ========================================================
 
 %.o: %.c
+	-taskkill /f /im $(TARGET)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 resource.o: resource.rc app.manifest
