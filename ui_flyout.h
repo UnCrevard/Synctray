@@ -8,8 +8,8 @@
 #include <windows.h>
 #include "syncthing_api.h"
 
-#define FLYOUT_WIDTH  380
-#define FLYOUT_HEIGHT 490
+#define FLYOUT_WIDTH  420
+#define FLYOUT_HEIGHT 560
 
 typedef struct {
     HWND hWnd;
@@ -20,9 +20,13 @@ typedef struct {
     RECT btnWebUIRect;
     int isHoverPause;
     int isHoverWebUI;
+    int scrollY;
+    int maxScrollY;
     HFONT hFontTitle;
     HFONT hFontRegular;
     HFONT hFontBold;
+    HFONT hFontSpeedLabel;
+    HFONT hFontSpeedValue;
     HFONT hFontMono;
     HFONT hFontSmall;
 } FlyoutWindow;

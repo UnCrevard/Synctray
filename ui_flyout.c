@@ -11,7 +11,7 @@
 /* Couleurs de l'interface moderne (Theme sombre Windows 11) */
 #define COLOR_BG          RGB(24, 24, 27)    /* #18181b */
 #define COLOR_CARD_BG     RGB(32, 32, 36)    /* #202024 */
-#define COLOR_BORDER      RGB(50, 50, 56)    /* #323238 */
+#define COLOR_BORDER      RGB(54, 54, 62)    /* #36363e */
 #define COLOR_TEXT_WHITE  RGB(244, 244, 245) /* #f4f4f5 */
 #define COLOR_TEXT_MUTED  RGB(161, 161, 170) /* #a1a1aa */
 #define COLOR_ACCENT_BLUE RGB(18, 136, 255)  /* #1288ff */
@@ -54,19 +54,17 @@ BOOL ui_flyout_init(FlyoutWindow* flyout, HINSTANCE hInst, SyncthingClient* clie
     flyout->hInstance = hInst;
     flyout->pClient = client;
 
-    /* Enregistrement de la classe de fenetre avec ombre portée Windows */
     WNDCLASSEXA wc = {0};
     wc.cbSize = sizeof(WNDCLASSEXA);
     wc.style = CS_HREDRAW | CS_VREDRAW | CS_DROPSHADOW;
     wc.lpfnWndProc = FlyoutWndProc;
     wc.hInstance = hInst;
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
-    wc.hbrBackground = NULL; /* Pas de fond standard pour eviter le scintillement */
+    wc.hbrBackground = NULL;
     wc.lpszClassName = FLYOUT_CLASS_NAME;
 
     RegisterClassExA(&wc);
 
-    /* Creation de la fenetre popup sans bordure standard */
     flyout->hWnd = CreateWindowExA(
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         FLYOUT_CLASS_NAME,
@@ -78,24 +76,32 @@ BOOL ui_flyout_init(FlyoutWindow* flyout, HINSTANCE hInst, SyncthingClient* clie
 
     if (!flyout->hWnd) return FALSE;
 
-    /* Polices d'ecriture modernes */
-    flyout->hFontTitle = CreateFontA(17, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+    /* Polices d'ecriture agrandies pour une lisibilite optimale */
+    flyout->hFontTitle = CreateFontA(21, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                     CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
 
-    flyout->hFontRegular = CreateFontA(14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                                      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                      CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
-
-    flyout->hFontBold = CreateFontA(14, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+    flyout->hFontBold = CreateFontA(16, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
                                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                    CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
 
-    flyout->hFontMono = CreateFontA(13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+    flyout->hFontRegular = CreateFontA(15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                      CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
+
+    flyout->hFontSpeedLabel = CreateFontA(14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                                         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                         CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
+
+    flyout->hFontSpeedValue = CreateFontA(20, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+                                         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                         CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
+
+    flyout->hFontMono = CreateFontA(14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                    CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Consolas");
 
-    flyout->hFontSmall = CreateFontA(12, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+    flyout->hFontSmall = CreateFontA(13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                                     CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, "Segoe UI");
 
@@ -111,8 +117,10 @@ void ui_flyout_cleanup(FlyoutWindow* flyout) {
     }
 
     if (flyout->hFontTitle) DeleteObject(flyout->hFontTitle);
-    if (flyout->hFontRegular) DeleteObject(flyout->hFontRegular);
     if (flyout->hFontBold) DeleteObject(flyout->hFontBold);
+    if (flyout->hFontRegular) DeleteObject(flyout->hFontRegular);
+    if (flyout->hFontSpeedLabel) DeleteObject(flyout->hFontSpeedLabel);
+    if (flyout->hFontSpeedValue) DeleteObject(flyout->hFontSpeedValue);
     if (flyout->hFontMono) DeleteObject(flyout->hFontMono);
     if (flyout->hFontSmall) DeleteObject(flyout->hFontSmall);
 }
@@ -144,7 +152,6 @@ void ui_flyout_toggle(FlyoutWindow* flyout) {
         x = workArea.left + 10;
     }
 
-    /* Si la barre des taches est en haut */
     if (workArea.top > 20) {
         y = workArea.top + 12;
     }
@@ -164,13 +171,11 @@ void ui_flyout_refresh(FlyoutWindow* flyout) {
 static void render_flyout(FlyoutWindow* flyout, HDC hdc) {
     RECT clientRect = {0, 0, FLYOUT_WIDTH, FLYOUT_HEIGHT};
 
-    /* Copie locale du snapshot Syncthing */
     SyncthingSnapshot snap;
     syncthing_copy_snapshot(flyout->pClient, &snap);
 
-    /* Fond principal avec bordure subtile */
+    /* Fond principal avec bordure */
     draw_rounded_rect(hdc, &clientRect, 12, COLOR_BG, COLOR_BORDER);
-
     SetBkMode(hdc, TRANSPARENT);
 
     /* ------------------------------------------------------------- */
@@ -178,7 +183,7 @@ static void render_flyout(FlyoutWindow* flyout, HDC hdc) {
     /* ------------------------------------------------------------- */
     SelectObject(hdc, flyout->hFontTitle);
     SetTextColor(hdc, COLOR_TEXT_WHITE);
-    TextOutA(hdc, 20, 18, "Syncthing", 9);
+    TextOutA(hdc, 20, 16, "Syncthing", 9);
 
     /* Indicateur d'etat */
     COLORREF statusDotColor = COLOR_GREEN;
@@ -187,11 +192,11 @@ static void render_flyout(FlyoutWindow* flyout, HDC hdc) {
     switch (snap.global_state) {
         case ST_STATE_SYNCING:
             statusDotColor = COLOR_AMBER;
-            statusText = "Synchronisation en cours";
+            statusText = "Synchronisation";
             break;
         case ST_STATE_ERROR:
             statusDotColor = COLOR_RED;
-            statusText = "Erreur de synchro";
+            statusText = "Erreur synchro";
             break;
         case ST_STATE_PAUSED:
             statusDotColor = COLOR_TEXT_MUTED;
@@ -208,70 +213,89 @@ static void render_flyout(FlyoutWindow* flyout, HDC hdc) {
             break;
     }
 
-    /* Pastille coloree */
+    /* Pastille d'etat */
     HBRUSH hDotBrush = CreateSolidBrush(statusDotColor);
     HBRUSH hOldBrush = (HBRUSH)SelectObject(hdc, hDotBrush);
     SelectObject(hdc, GetStockObject(NULL_PEN));
-    Ellipse(hdc, FLYOUT_WIDTH - 150, 24, FLYOUT_WIDTH - 142, 32);
+    Ellipse(hdc, FLYOUT_WIDTH - 150, 24, FLYOUT_WIDTH - 140, 34);
     SelectObject(hdc, hOldBrush);
     DeleteObject(hDotBrush);
 
-    SelectObject(hdc, flyout->hFontSmall);
+    SelectObject(hdc, flyout->hFontRegular);
     SetTextColor(hdc, statusDotColor);
-    TextOutA(hdc, FLYOUT_WIDTH - 136, 20, statusText, (int)strlen(statusText));
+    TextOutA(hdc, FLYOUT_WIDTH - 134, 19, statusText, (int)strlen(statusText));
 
-    /* Separateur */
+    /* Separateur horizontal superieur */
     HPEN hSepPen = CreatePen(PS_SOLID, 1, COLOR_BORDER);
     HPEN hOldPen = (HPEN)SelectObject(hdc, hSepPen);
     MoveToEx(hdc, 20, 48, NULL);
     LineTo(hdc, FLYOUT_WIDTH - 20, 48);
 
     /* ------------------------------------------------------------- */
-    /* 2. Debits de transfert & Actions                              */
+    /* 2. Debits de transfert : RECEPTION & ENVOI PARFAITEMENT CENTRES*/
     /* ------------------------------------------------------------- */
-    RECT speedCard = {20, 58, FLYOUT_WIDTH - 20, 114};
-    draw_rounded_rect(hdc, &speedCard, 8, COLOR_CARD_BG, COLOR_BORDER);
+    RECT speedCard = {20, 56, FLYOUT_WIDTH - 20, 134};
+    draw_rounded_rect(hdc, &speedCard, 10, COLOR_CARD_BG, COLOR_BORDER);
+
+    int midX = (speedCard.left + speedCard.right) / 2;
+
+    /* Ligne de separation verticale au centre de la carte */
+    HPEN hMidPen = CreatePen(PS_SOLID, 1, COLOR_BORDER);
+    SelectObject(hdc, hMidPen);
+    MoveToEx(hdc, midX, speedCard.top + 10, NULL);
+    LineTo(hdc, midX, speedCard.bottom - 10);
+    DeleteObject(hMidPen);
 
     char downStr[32], upStr[32];
     format_speed(snap.download_rate_bps, downStr, sizeof(downStr));
     format_speed(snap.upload_rate_bps, upStr, sizeof(upStr));
 
-    /* Download */
-    SelectObject(hdc, flyout->hFontSmall);
-    SetTextColor(hdc, COLOR_TEXT_MUTED);
-    TextOutA(hdc, 34, 68, "Reception", 9);
+    /* Rectangles centres pour Reception */
+    RECT downLabelRect = {speedCard.left + 4, speedCard.top + 8, midX - 4, speedCard.top + 28};
+    RECT downValRect   = {speedCard.left + 4, speedCard.top + 32, midX - 4, speedCard.bottom - 8};
 
-    SelectObject(hdc, flyout->hFontMono);
+    /* Rectangles centres pour Envoi */
+    RECT upLabelRect   = {midX + 4, speedCard.top + 8, speedCard.right - 4, speedCard.top + 28};
+    RECT upValRect     = {midX + 4, speedCard.top + 32, speedCard.right - 4, speedCard.bottom - 8};
+
+    /* Affichage centre de la Reception */
+    SelectObject(hdc, flyout->hFontSpeedLabel);
+    SetTextColor(hdc, COLOR_TEXT_MUTED);
+    DrawTextA(hdc, "Reception", -1, &downLabelRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    SelectObject(hdc, flyout->hFontSpeedValue);
     SetTextColor(hdc, COLOR_GREEN);
-    TextOutA(hdc, 34, 86, downStr, (int)strlen(downStr));
+    DrawTextA(hdc, downStr, -1, &downValRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-    /* Upload */
-    SelectObject(hdc, flyout->hFontSmall);
+    /* Affichage centre de l'Envoi */
+    SelectObject(hdc, flyout->hFontSpeedLabel);
     SetTextColor(hdc, COLOR_TEXT_MUTED);
-    TextOutA(hdc, (FLYOUT_WIDTH / 2) + 10, 68, "Envoi", 5);
+    DrawTextA(hdc, "Envoi", -1, &upLabelRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-    SelectObject(hdc, flyout->hFontMono);
+    SelectObject(hdc, flyout->hFontSpeedValue);
     SetTextColor(hdc, COLOR_ACCENT_BLUE);
-    TextOutA(hdc, (FLYOUT_WIDTH / 2) + 10, 86, upStr, (int)strlen(upStr));
+    DrawTextA(hdc, upStr, -1, &upValRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-    /* Boutons d'action */
+    /* ------------------------------------------------------------- */
+    /* 3. Boutons d'action rapides                                   */
+    /* ------------------------------------------------------------- */
     flyout->btnPauseRect.left = 20;
-    flyout->btnPauseRect.top = 124;
+    flyout->btnPauseRect.top = 144;
     flyout->btnPauseRect.right = (FLYOUT_WIDTH / 2) - 6;
-    flyout->btnPauseRect.bottom = 156;
+    flyout->btnPauseRect.bottom = 178;
 
     flyout->btnWebUIRect.left = (FLYOUT_WIDTH / 2) + 6;
-    flyout->btnWebUIRect.top = 124;
+    flyout->btnWebUIRect.top = 144;
     flyout->btnWebUIRect.right = FLYOUT_WIDTH - 20;
-    flyout->btnWebUIRect.bottom = 156;
+    flyout->btnWebUIRect.bottom = 178;
 
     COLORREF btnPauseBg = flyout->isHoverPause ? COLOR_BTN_HOVER : COLOR_BTN_BG;
-    COLORREF btnWebBg = flyout->isHoverWebUI ? COLOR_BTN_HOVER : COLOR_BTN_BG;
+    COLORREF btnWebBg   = flyout->isHoverWebUI ? COLOR_BTN_HOVER : COLOR_BTN_BG;
 
-    draw_rounded_rect(hdc, &flyout->btnPauseRect, 6, btnPauseBg, COLOR_BORDER);
-    draw_rounded_rect(hdc, &flyout->btnWebUIRect, 6, btnWebBg, COLOR_BORDER);
+    draw_rounded_rect(hdc, &flyout->btnPauseRect, 8, btnPauseBg, COLOR_BORDER);
+    draw_rounded_rect(hdc, &flyout->btnWebUIRect, 8, btnWebBg, COLOR_BORDER);
 
-    SelectObject(hdc, flyout->hFontSmall);
+    SelectObject(hdc, flyout->hFontRegular);
     SetTextColor(hdc, COLOR_TEXT_WHITE);
 
     const char* pauseLabel = snap.is_paused ? "Reprendre synchro" : "Mettre en pause";
@@ -279,89 +303,114 @@ static void render_flyout(FlyoutWindow* flyout, HDC hdc) {
     DrawTextA(hdc, "Ouvrir Web UI", -1, &flyout->btnWebUIRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     /* ------------------------------------------------------------- */
-    /* 3. Dossiers Partagés                                          */
+    /* 4. Zone defilable contenant TOUS LES DOSSIERS & FICHIERS      */
     /* ------------------------------------------------------------- */
+    int contentTop = 188;
+    int contentBottom = FLYOUT_HEIGHT - 12;
+
+    /* Calcul de la hauteur totale necessaire */
+    int folderItemHeight = 34;
+    int foldersHeight = snap.folder_count > 0 ? (snap.folder_count * folderItemHeight) : 28;
+    int recentFilesCount = snap.recent_count > 0 ? snap.recent_count : 1;
+    int filesHeight = recentFilesCount * 42;
+    int totalContentHeight = 28 + foldersHeight + 36 + filesHeight + 20;
+
+    int visibleHeight = contentBottom - contentTop;
+    flyout->maxScrollY = totalContentHeight > visibleHeight ? (totalContentHeight - visibleHeight) : 0;
+    if (flyout->scrollY > flyout->maxScrollY) flyout->scrollY = flyout->maxScrollY;
+    if (flyout->scrollY < 0) flyout->scrollY = 0;
+
+    /* Zone de decoupe (clipping) pour eviter tout debordement */
+    HRGN hClipRgn = CreateRectRgn(16, contentTop, FLYOUT_WIDTH - 16, contentBottom);
+    SelectClipRgn(hdc, hClipRgn);
+
+    int curY = contentTop - flyout->scrollY;
+
+    /* Titre section Dossiers */
     SelectObject(hdc, flyout->hFontBold);
     SetTextColor(hdc, COLOR_TEXT_WHITE);
-    TextOutA(hdc, 20, 170, "Dossiers surveilles", 19);
-
-    int folderY = 194;
-    int maxFoldersShow = snap.folder_count > 3 ? 3 : snap.folder_count;
+    char foldersTitle[64];
+    snprintf(foldersTitle, sizeof(foldersTitle), "Dossiers surveilles (%d)", snap.folder_count);
+    TextOutA(hdc, 22, curY, foldersTitle, (int)strlen(foldersTitle));
+    curY += 26;
 
     if (snap.folder_count == 0) {
         SelectObject(hdc, flyout->hFontSmall);
         SetTextColor(hdc, COLOR_TEXT_MUTED);
-        TextOutA(hdc, 20, folderY, "Aucun dossier charge ou API hors ligne", 38);
-        folderY += 28;
+        TextOutA(hdc, 22, curY, "Aucun dossier charge ou API hors ligne", 38);
+        curY += 28;
     } else {
-        for (int i = 0; i < maxFoldersShow; i++) {
-            RECT fRect = {20, folderY, FLYOUT_WIDTH - 20, folderY + 28};
+        /* AFFICHE TOUS LES PARTAGES SANS AUCUNE RESTRICTION */
+        for (int i = 0; i < snap.folder_count; i++) {
+            RECT fRect = {20, curY, FLYOUT_WIDTH - 24, curY + 30};
             draw_rounded_rect(hdc, &fRect, 6, COLOR_CARD_BG, COLOR_BORDER);
 
-            SelectObject(hdc, flyout->hFontSmall);
+            /* Nom du dossier avec police agrandie */
+            SelectObject(hdc, flyout->hFontRegular);
             SetTextColor(hdc, COLOR_TEXT_WHITE);
-            TextOutA(hdc, 30, folderY + 6, snap.folders[i].label, (int)strlen(snap.folders[i].label));
+
+            char fDisplay[48];
+            strncpy(fDisplay, snap.folders[i].label, 44);
+            fDisplay[44] = '\0';
+            if (strlen(snap.folders[i].label) > 42) strcat(fDisplay, "...");
+            TextOutA(hdc, 30, curY + 5, fDisplay, (int)strlen(fDisplay));
 
             /* Barre de progression GDI */
-            int barWidth = 70;
-            int barHeight = 6;
-            int barX = FLYOUT_WIDTH - 105;
-            int barY = folderY + 11;
+            int barWidth = 80;
+            int barHeight = 8;
+            int barX = FLYOUT_WIDTH - 114;
+            int barY = curY + 11;
 
             RECT barBg = {barX, barY, barX + barWidth, barY + barHeight};
-            draw_rounded_rect(hdc, &barBg, 3, RGB(50, 50, 58), RGB(60, 60, 70));
+            draw_rounded_rect(hdc, &barBg, 4, RGB(45, 45, 54), RGB(60, 60, 70));
 
             int fillW = (int)((snap.folders[i].completion_pct / 100.0) * barWidth);
             if (fillW > 0) {
+                COLORREF barColor = (strcmp(snap.folders[i].state, "syncing") == 0) ? COLOR_AMBER : COLOR_GREEN;
                 RECT barFill = {barX, barY, barX + fillW, barY + barHeight};
-                draw_rounded_rect(hdc, &barFill, 3, COLOR_GREEN, COLOR_GREEN);
+                draw_rounded_rect(hdc, &barFill, 4, barColor, barColor);
             }
 
-            folderY += 34;
+            curY += folderItemHeight;
         }
     }
 
-    /* ------------------------------------------------------------- */
-    /* 4. Derniers Fichiers Synchronisés                             */
-    /* ------------------------------------------------------------- */
-    folderY += 6;
+    /* Titre section Fichiers recents */
+    curY += 10;
     SelectObject(hdc, flyout->hFontBold);
     SetTextColor(hdc, COLOR_TEXT_WHITE);
-    TextOutA(hdc, 20, folderY, "Fichiers recents & Alertes", 26);
-
-    folderY += 24;
+    TextOutA(hdc, 22, curY, "Fichiers recents & Alertes", 26);
+    curY += 26;
 
     if (snap.recent_count == 0) {
         SelectObject(hdc, flyout->hFontSmall);
         SetTextColor(hdc, COLOR_TEXT_MUTED);
-        TextOutA(hdc, 20, folderY + 10, "En attente d'evenements Syncthing...", 36);
+        TextOutA(hdc, 22, curY, "En attente d'evenements Syncthing...", 36);
+        curY += 28;
     } else {
-        int maxFiles = snap.recent_count > 5 ? 5 : snap.recent_count;
-        for (int i = 0; i < maxFiles; i++) {
+        for (int i = 0; i < snap.recent_count; i++) {
             RecentSyncedFile* f = &snap.recent_files[i];
 
-            RECT fileRow = {20, folderY, FLYOUT_WIDTH - 20, folderY + 36};
+            RECT fileRow = {20, curY, FLYOUT_WIDTH - 24, curY + 38};
             draw_rounded_rect(hdc, &fileRow, 6, COLOR_CARD_BG, COLOR_BORDER);
 
-            /* Statut : coche verte ou croix rouge */
+            /* Pastille de statut : verte ou rouge */
             COLORREF iconColor = f->is_error ? COLOR_RED : COLOR_GREEN;
             HBRUSH hStatusB = CreateSolidBrush(iconColor);
             SelectObject(hdc, hStatusB);
             SelectObject(hdc, GetStockObject(NULL_PEN));
-            Ellipse(hdc, 28, folderY + 14, 36, folderY + 22);
+            Ellipse(hdc, 28, curY + 14, 38, curY + 24);
             DeleteObject(hStatusB);
 
-            /* Nom de fichier tronqué */
+            /* Nom de fichier */
             SelectObject(hdc, flyout->hFontRegular);
             SetTextColor(hdc, COLOR_TEXT_WHITE);
 
-            char displayName[42];
-            strncpy(displayName, f->filename, 40);
-            displayName[40] = '\0';
-            if (strlen(f->filename) > 38) {
-                strcat(displayName, "...");
-            }
-            TextOutA(hdc, 44, folderY + 4, displayName, (int)strlen(displayName));
+            char displayName[46];
+            strncpy(displayName, f->filename, 42);
+            displayName[42] = '\0';
+            if (strlen(f->filename) > 40) strcat(displayName, "...");
+            TextOutA(hdc, 46, curY + 3, displayName, (int)strlen(displayName));
 
             /* Dossier & heure */
             SelectObject(hdc, flyout->hFontSmall);
@@ -369,10 +418,26 @@ static void render_flyout(FlyoutWindow* flyout, HDC hdc) {
 
             char metaStr[64];
             snprintf(metaStr, sizeof(metaStr), "%s  ·  %s", f->folder, f->time_str);
-            TextOutA(hdc, 44, folderY + 19, metaStr, (int)strlen(metaStr));
+            TextOutA(hdc, 46, curY + 20, metaStr, (int)strlen(metaStr));
 
-            folderY += 40;
+            curY += 42;
         }
+    }
+
+    /* Retirer la zone de decoupe */
+    SelectClipRgn(hdc, NULL);
+    DeleteObject(hClipRgn);
+
+    /* Dessiner un indicateur de defilement si necessaire */
+    if (flyout->maxScrollY > 0) {
+        int scrollBarX = FLYOUT_WIDTH - 12;
+        int scrollBarHeight = visibleHeight;
+        int thumbHeight = (visibleHeight * visibleHeight) / totalContentHeight;
+        if (thumbHeight < 24) thumbHeight = 24;
+
+        int thumbY = contentTop + (flyout->scrollY * (visibleHeight - thumbHeight)) / flyout->maxScrollY;
+        RECT thumbRect = {scrollBarX, thumbY, scrollBarX + 4, thumbY + thumbHeight};
+        draw_rounded_rect(hdc, &thumbRect, 2, RGB(80, 80, 95), RGB(90, 90, 105));
     }
 
     SelectObject(hdc, hOldPen);
@@ -391,11 +456,20 @@ static LRESULT CALLBACK FlyoutWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
         }
 
         case WM_ACTIVATE: {
-            /* Perte de focus : masquer automatiquement le panneau volant */
             if (LOWORD(wParam) == WA_INACTIVE && flyout && flyout->isVisible) {
                 ShowWindow(hWnd, SW_HIDE);
                 flyout->isVisible = 0;
             }
+            return 0;
+        }
+
+        case WM_MOUSEWHEEL: {
+            if (!flyout) break;
+            short zDelta = (short)HIWORD(wParam);
+            flyout->scrollY -= (zDelta / 120) * 40;
+            if (flyout->scrollY < 0) flyout->scrollY = 0;
+            if (flyout->scrollY > flyout->maxScrollY) flyout->scrollY = flyout->maxScrollY;
+            InvalidateRect(hWnd, NULL, FALSE);
             return 0;
         }
 
@@ -411,7 +485,6 @@ static LRESULT CALLBACK FlyoutWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
                 InvalidateRect(hWnd, NULL, FALSE);
             }
 
-            /* Suivi pour sortie de curseur */
             TRACKMOUSEEVENT tme = {sizeof(TRACKMOUSEEVENT), TME_LEAVE, hWnd, 0};
             TrackMouseEvent(&tme);
             return 0;
@@ -451,7 +524,6 @@ static LRESULT CALLBACK FlyoutWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
             PAINTSTRUCT ps;
             HDC hdcScreen = BeginPaint(hWnd, &ps);
 
-            /* Double-buffering pour rendu sans scintillement */
             HDC hdcMem = CreateCompatibleDC(hdcScreen);
             HBITMAP hbmMem = CreateCompatibleBitmap(hdcScreen, FLYOUT_WIDTH, FLYOUT_HEIGHT);
             HBITMAP hOldBm = (HBITMAP)SelectObject(hdcMem, hbmMem);

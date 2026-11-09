@@ -9,7 +9,7 @@
 #include <wininet.h>
 #include "config.h"
 
-#define MAX_FOLDERS 32
+#define MAX_FOLDERS 128
 #define MAX_RECENT_ITEMS 30
 #define MAX_ITEM_NAME_LEN 260
 #define MAX_FOLDER_NAME_LEN 64

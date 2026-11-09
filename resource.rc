@@ -20,8 +20,8 @@ BEGIN
             VALUE "CompanyName",      "OpenSource"
             VALUE "FileDescription",  "Syncthing Tray Win32 MinGW64"
             VALUE "FileVersion",      "1.0.0.0"
-            VALUE "InternalName",     "syncthing_tray"
-            VALUE "OriginalFilename", "syncthing_tray.exe"
+            VALUE "InternalName",     "SyncTray"
+            VALUE "OriginalFilename", "SyncTray.exe"
             VALUE "ProductName",      "Syncthing Tray"
             VALUE "ProductVersion",   "1.0.0.0"
         END

@@ -8,8 +8,8 @@
 #include <string.h>
 #include <time.h>
 
-#define BUFFER_SIZE_LARGE (64 * 1024)
-#define BUFFER_SIZE_SMALL (8 * 1024)
+#define BUFFER_SIZE_LARGE (128 * 1024)
+#define BUFFER_SIZE_SMALL (16 * 1024)
 
 /* ------------------------------------------------------------------------- */
 /* Mini-parser JSON leger sans dependance externe                            */
@@ -300,39 +300,86 @@ BOOL syncthing_poll_connections(SyncthingClient* client) {
 }
 
 BOOL syncthing_poll_folders(SyncthingClient* client) {
-    /* Interroge /rest/stats/folder ou /rest/config/folders */
+    /* Interroge /rest/config/folders pour recuperer l'integralite des partages */
     static char buf[BUFFER_SIZE_LARGE];
-    if (!syncthing_http_get(client, "/rest/config/folders", buf, sizeof(buf), 5)) {
+    if (!syncthing_http_get(client, "/rest/config/folders", buf, sizeof(buf), 8)) {
         return FALSE;
     }
 
-    /* Extraction simple des dossiers */
     EnterCriticalSection(&client->cs_lock);
     client->snapshot.folder_count = 0;
 
+    /* Le JSON renvoye par Syncthing est un tableau d'objets [ { ... }, { ... } ] */
     const char* p = buf;
-    while ((p = strstr(p, "\"id\":")) != NULL && client->snapshot.folder_count < MAX_FOLDERS) {
-        p += 5;
-        p = skip_whitespace(p);
+    while (*p && *p != '[') p++;
+    if (*p == '[') p++;
+
+    while (*p && client->snapshot.folder_count < MAX_FOLDERS) {
+        /* Trouver le debut du prochain objet dossier au niveau racine */
+        while (*p && *p != '{') p++;
+        if (!*p) break;
+
+        const char* obj_start = p;
+        int depth = 0;
+        const char* obj_end = NULL;
+
+        /* Trouver l'accolade fermante correspondante a cet objet dossier */
+        const char* scan = obj_start;
+        while (*scan) {
+            if (*scan == '{') {
+                depth++;
+            } else if (*scan == '}') {
+                depth--;
+                if (depth == 0) {
+                    obj_end = scan;
+                    break;
+                }
+            } else if (*scan == '"') {
+                /* Ignorer les accolades qui se trouveraient a l'interieur d'une chaine */
+                scan++;
+                while (*scan && *scan != '"') {
+                    if (*scan == '\\' && *(scan + 1)) scan++;
+                    scan++;
+                }
+                if (!*scan) break;
+            }
+            scan++;
+        }
+
+        if (!obj_end) break;
+
+        /* Extraire l'objet du dossier */
+        size_t obj_len = (size_t)(obj_end - obj_start + 1);
+        char obj_buf[4096];
+        if (obj_len >= sizeof(obj_buf)) obj_len = sizeof(obj_buf) - 1;
+        memcpy(obj_buf, obj_start, obj_len);
+        obj_buf[obj_len] = '\0';
+
         char fid[MAX_FOLDER_NAME_LEN] = {0};
         char flabel[MAX_FOLDER_NAME_LEN] = {0};
+        const char* val = NULL;
 
-        if (json_extract_string(p, fid, sizeof(fid))) {
-            const char* label_ptr = NULL;
-            const char* next_block = strstr(p, "}");
-            if (next_block && json_find_key(p, "label", &label_ptr) && label_ptr < next_block) {
-                json_extract_string(label_ptr, flabel, sizeof(flabel));
-            }
-            if (!flabel[0]) {
-                strncpy(flabel, fid, sizeof(flabel) - 1);
-            }
+        if (json_find_key(obj_buf, "id", &val)) {
+            json_extract_string(val, fid, sizeof(fid));
+        }
+        if (json_find_key(obj_buf, "label", &val)) {
+            json_extract_string(val, flabel, sizeof(flabel));
+        }
 
+        /* Si le label est vide, utiliser l'ID du dossier */
+        if (!flabel[0] && fid[0]) {
+            strncpy(flabel, fid, sizeof(flabel) - 1);
+        }
+
+        if (fid[0]) {
             int idx = client->snapshot.folder_count++;
             strncpy(client->snapshot.folders[idx].id, fid, MAX_FOLDER_NAME_LEN - 1);
             strncpy(client->snapshot.folders[idx].label, flabel, MAX_FOLDER_NAME_LEN - 1);
             strcpy(client->snapshot.folders[idx].state, "idle");
             client->snapshot.folders[idx].completion_pct = 100.0;
         }
+
+        p = obj_end + 1;
     }
     LeaveCriticalSection(&client->cs_lock);
 
