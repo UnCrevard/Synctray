@@ -4,7 +4,7 @@
 CC ?= gcc
 WINDRES ?= windres
 
-TARGET = syncthing_tray.exe
+TARGET = SyncTray.exe
 
 SRCS = main.c config.c syncthing_api.c tray.c ui_flyout.c
 OBJS = $(SRCS:.c=.o) resource.o

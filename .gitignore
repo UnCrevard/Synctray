@@ -8,6 +8,7 @@ coverage/
 !.env.example
 
 .aistudio/
+src/
 c_src/
 .env.example
 bun.lock
@@ -16,3 +17,4 @@ index.html
 *.ts
 
 config.ini
+*.o
