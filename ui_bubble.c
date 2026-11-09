@@ -18,16 +18,57 @@ static InfoBubble* g_activeBubble = NULL;
 
 /* Calcul de l'emplacement au-dessus de la barre des taches (coin inferieur droit) */
 static void calculate_bubble_position(int* out_x, int* out_y) {
-    RECT rcWork;
-    SystemParametersInfoA(SPI_GETWORKAREA, 0, &rcWork, 0);
+    /* 1. Detection directe de la barre des taches Windows */
+    HWND hwndBar = FindWindowA("Shell_TrayWnd", NULL);
+    RECT rcBar = {0};
+    BOOL hasBar = FALSE;
+    if (hwndBar && IsWindowVisible(hwndBar)) {
+        hasBar = GetWindowRect(hwndBar, &rcBar);
+    }
 
-    /* Marge de 16px par rapport au bord de l'ecran/barre des taches */
-    *out_x = rcWork.right - BUBBLE_WIDTH - 16;
-    *out_y = rcWork.bottom - BUBBLE_HEIGHT - 12;
+    /* 2. Identifier le moniteur correspondant au curseur ou a la barre des taches */
+    POINT ptCursor;
+    GetCursorPos(&ptCursor);
+    HMONITOR hMon = MonitorFromPoint(ptCursor, MONITOR_DEFAULTTONEAREST);
+    if (!hMon && hwndBar) {
+        hMon = MonitorFromWindow(hwndBar, MONITOR_DEFAULTTOPRIMARY);
+    }
+    MONITORINFO mi = {0};
+    mi.cbSize = sizeof(MONITORINFO);
+    GetMonitorInfoA(hMon, &mi);
 
-    /* Securite si resolution tres faible */
-    if (*out_x < rcWork.left) *out_x = rcWork.left + 8;
-    if (*out_y < rcWork.top)  *out_y = rcWork.top + 8;
+    int margin = 12;
+    int x = mi.rcWork.right - BUBBLE_WIDTH - margin;
+    int y = mi.rcWork.bottom - BUBBLE_HEIGHT - margin;
+
+    /* Si la barre des taches est detectee, positionner strictement au-dessus (ou adjacent) */
+    if (hasBar) {
+        /* Barre en bas (standard) : strictement au-dessus de la barre */
+        if (rcBar.top > mi.rcMonitor.top && rcBar.bottom >= mi.rcMonitor.bottom) {
+            y = rcBar.top - BUBBLE_HEIGHT - margin;
+        }
+        /* Barre en haut */
+        else if (rcBar.top <= mi.rcMonitor.top && rcBar.bottom < mi.rcMonitor.bottom) {
+            y = rcBar.bottom + margin;
+        }
+        /* Barre a gauche */
+        else if (rcBar.left <= mi.rcMonitor.left && rcBar.right < mi.rcMonitor.right) {
+            x = rcBar.right + margin;
+        }
+        /* Barre a droite */
+        else if (rcBar.right >= mi.rcMonitor.right && rcBar.left > mi.rcMonitor.left) {
+            x = rcBar.left - BUBBLE_WIDTH - margin;
+        }
+    }
+
+    /* Clamping dans les limites de la zone de travail */
+    if (x + BUBBLE_WIDTH > mi.rcWork.right - margin) x = mi.rcWork.right - BUBBLE_WIDTH - margin;
+    if (x < mi.rcWork.left + margin) x = mi.rcWork.left + margin;
+    if (y + BUBBLE_HEIGHT > mi.rcWork.bottom - margin) y = mi.rcWork.bottom - BUBBLE_HEIGHT - margin;
+    if (y < mi.rcWork.top + margin) y = mi.rcWork.top + margin;
+
+    *out_x = x;
+    *out_y = y;
 }
 
 /* Procedure de fenetre pour la bulle */

@@ -144,6 +144,67 @@ void ui_flyout_cleanup(FlyoutWindow* flyout) {
     if (flyout->hFontSmall) DeleteObject(flyout->hFontSmall);
 }
 
+/* Calcul dynamique de l'emplacement au-dessus de la barre des taches Windows */
+static void calculate_flyout_position(POINT ptClick, int* out_x, int* out_y) {
+    /* 1. Detection directe de la barre des taches Windows */
+    HWND hwndBar = FindWindowA("Shell_TrayWnd", NULL);
+    RECT rcBar = {0};
+    BOOL hasBar = FALSE;
+    if (hwndBar && IsWindowVisible(hwndBar)) {
+        hasBar = GetWindowRect(hwndBar, &rcBar);
+    }
+
+    /* 2. Identifier le moniteur correspondant au clic ou au curseur */
+    HMONITOR hMon = MonitorFromPoint(ptClick, MONITOR_DEFAULTTONEAREST);
+    if (!hMon && hwndBar) {
+        hMon = MonitorFromWindow(hwndBar, MONITOR_DEFAULTTOPRIMARY);
+    }
+    MONITORINFO mi = {0};
+    mi.cbSize = sizeof(MONITORINFO);
+    GetMonitorInfoA(hMon, &mi);
+
+    int margin = 12;
+    int x = ptClick.x - (FLYOUT_WIDTH / 2);
+    int y = mi.rcWork.bottom - FLYOUT_HEIGHT - margin;
+
+    /* Si la barre des taches est detectee, positionner au-dessus ou adjacent */
+    if (hasBar) {
+        /* Barre en bas (cas le plus frequent) : strictement au-dessus */
+        if (rcBar.top > mi.rcMonitor.top && rcBar.bottom >= mi.rcMonitor.bottom) {
+            y = rcBar.top - FLYOUT_HEIGHT - margin;
+        }
+        /* Barre en haut */
+        else if (rcBar.top <= mi.rcMonitor.top && rcBar.bottom < mi.rcMonitor.bottom) {
+            y = rcBar.bottom + margin;
+        }
+        /* Barre a gauche */
+        else if (rcBar.left <= mi.rcMonitor.left && rcBar.right < mi.rcMonitor.right) {
+            x = rcBar.right + margin;
+        }
+        /* Barre a droite */
+        else if (rcBar.right >= mi.rcMonitor.right && rcBar.left > mi.rcMonitor.left) {
+            x = rcBar.left - FLYOUT_WIDTH - margin;
+        }
+    }
+
+    /* Clamping strict a l'interieur de la zone de travail du moniteur */
+    if (x + FLYOUT_WIDTH > mi.rcWork.right - margin) {
+        x = mi.rcWork.right - FLYOUT_WIDTH - margin;
+    }
+    if (x < mi.rcWork.left + margin) {
+        x = mi.rcWork.left + margin;
+    }
+    if (y + FLYOUT_HEIGHT > mi.rcWork.bottom - margin) {
+        y = mi.rcWork.bottom - FLYOUT_HEIGHT - margin;
+    }
+    if (y < mi.rcWork.top + margin) {
+        y = mi.rcWork.top + margin;
+    }
+
+    *out_x = x;
+    *out_y = y;
+}
+
 void ui_flyout_toggle(FlyoutWindow* flyout) {
     if (!flyout || !flyout->hWnd) return;
 
@@ -156,21 +217,8 @@ void ui_flyout_toggle(FlyoutWindow* flyout) {
     POINT pt;
     GetCursorPos(&pt);
 
-    RECT rcWork;
-    SystemParametersInfoA(SPI_GETWORKAREA, 0, &rcWork, 0);
-
-    int x = pt.x - (FLYOUT_WIDTH / 2);
-    int y = rcWork.bottom - FLYOUT_HEIGHT - 8;
-
-    if (x + FLYOUT_WIDTH > rcWork.right - 8) {
-        x = rcWork.right - FLYOUT_WIDTH - 8;
-    }
-    if (x < rcWork.left + 8) {
-        x = rcWork.left + 8;
-    }
-    if (y < rcWork.top + 8) {
-        y = rcWork.top + 8;
-    }
+    int x = 0, y = 0;
+    calculate_flyout_position(pt, &x, &y);
 
     flyout->scrollY = 0;
 
