@@ -117,16 +117,50 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         }
 
         case WM_APP_FILE_SYNCED: {
-            /* Un nouveau fichier a ete synchronise : afficher une bulle d'info discrete */
+            /* Un changement de fichier est survenu : afficher une bulle discrete contextualisee */
             if (g_config.notify_new_files) {
                 SyncthingSnapshot snap;
                 syncthing_copy_snapshot(&g_client, &snap);
                 if (snap.recent_count > 0) {
                     RecentSyncedFile* latest = &snap.recent_files[0];
-                    char bubbleMsg[300];
-                    snprintf(bubbleMsg, sizeof(bubbleMsg), "Dossier : %s\n%s", latest->folder, latest->filename);
+                    char bubbleTitle[128] = {0};
+                    char bubbleMsg[320] = {0};
+                    BubbleType bType = BUBBLE_TYPE_RECEIVE;
+
+                    switch (latest->action_type) {
+                        case ST_ACTION_DELETE:
+                            snprintf(bubbleTitle, sizeof(bubbleTitle), "Syncthing • Fichier supprimé");
+                            snprintf(bubbleMsg, sizeof(bubbleMsg), "Dossier : %s\n%s", latest->folder, latest->filename);
+                            bType = BUBBLE_TYPE_DELETE;
+                            break;
+
+                        case ST_ACTION_RENAME:
+                            snprintf(bubbleTitle, sizeof(bubbleTitle), "Syncthing • Fichier renommé");
+                            if (latest->old_filename[0]) {
+                                snprintf(bubbleMsg, sizeof(bubbleMsg), "Dossier : %s\n%s → %s",
+                                         latest->folder, latest->old_filename, latest->filename);
+                            } else {
+                                snprintf(bubbleMsg, sizeof(bubbleMsg), "Dossier : %s\n%s", latest->folder, latest->filename);
+                            }
+                            bType = BUBBLE_TYPE_RENAME;
+                            break;
+
+                        case ST_ACTION_SEND:
+                            snprintf(bubbleTitle, sizeof(bubbleTitle), "Syncthing • Fichier envoyé");
+                            snprintf(bubbleMsg, sizeof(bubbleMsg), "Dossier : %s\n%s", latest->folder, latest->filename);
+                            bType = BUBBLE_TYPE_SEND;
+                            break;
+
+                        case ST_ACTION_RECEIVE:
+                        default:
+                            snprintf(bubbleTitle, sizeof(bubbleTitle), "Syncthing • Fichier reçu");
+                            snprintf(bubbleMsg, sizeof(bubbleMsg), "Dossier : %s\n%s", latest->folder, latest->filename);
+                            bType = BUBBLE_TYPE_RECEIVE;
+                            break;
+                    }
+
                     /* Bulle flottante discrete Unicode sans pollution du Centre de notifications */
-                    ui_bubble_show(&g_bubble, "Syncthing • Fichier reçu", bubbleMsg, 0, g_config.balloon_timeout_ms);
+                    ui_bubble_show(&g_bubble, bubbleTitle, bubbleMsg, bType, g_config.balloon_timeout_ms);
                 }
             }
             ui_flyout_refresh(&g_flyout);
@@ -134,13 +168,19 @@ static LRESULT CALLBACK MainWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         }
 
         case WM_APP_SYNC_ERROR: {
-            /* Erreur survenue pendant la synchronisation : bulle discrete d'alerte */
+            /* Erreur survenue pendant la synchronisation : bulle discrete d'alerte rouge */
             if (g_config.notify_errors) {
                 SyncthingSnapshot snap;
                 syncthing_copy_snapshot(&g_client, &snap);
-                const char* errMsg = snap.recent_count > 0 && snap.recent_files[0].is_error
+                const char* errMsg = (snap.recent_count > 0 && snap.recent_files[0].is_error && snap.recent_files[0].error_msg[0])
                                      ? snap.recent_files[0].error_msg : "Erreur rencontrée lors du transfert.";
-                ui_bubble_show(&g_bubble, "Syncthing • Alerte synchronisation", errMsg, 1, g_config.balloon_timeout_ms);
+                char bubbleMsg[320];
+                if (snap.recent_count > 0 && snap.recent_files[0].filename[0]) {
+                    snprintf(bubbleMsg, sizeof(bubbleMsg), "Fichier : %s\n%s", snap.recent_files[0].filename, errMsg);
+                } else {
+                    snprintf(bubbleMsg, sizeof(bubbleMsg), "%s", errMsg);
+                }
+                ui_bubble_show(&g_bubble, "Syncthing • Alerte synchronisation", bubbleMsg, BUBBLE_TYPE_ERROR, g_config.balloon_timeout_ms);
             }
             tray_update_state(&g_tray, ST_STATE_ERROR, 0, 0);
             ui_flyout_refresh(&g_flyout);

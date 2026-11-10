@@ -450,7 +450,39 @@ static void render_flyout(FlyoutWindow* flyout, HDC hdc) {
             RECT fileRow = {20, curY, FLYOUT_WIDTH - 24, curY + 38};
             draw_rounded_rect(hdc, &fileRow, 6, COLOR_CARD_BG, COLOR_BORDER);
 
-            COLORREF iconColor = f->is_error ? COLOR_RED : COLOR_GREEN;
+            COLORREF iconColor = COLOR_GREEN;
+            const char* actionTag = "Reçu";
+
+            switch (f->action_type) {
+                case ST_ACTION_SEND:
+                    iconColor = RGB(14, 165, 233);   /* Bleu cyan */
+                    actionTag = "Envoyé";
+                    break;
+                case ST_ACTION_DELETE:
+                    iconColor = RGB(239, 68, 68);    /* Rouge suppression */
+                    actionTag = "Supprimé";
+                    break;
+                case ST_ACTION_RENAME:
+                    iconColor = RGB(168, 85, 247);   /* Violet renommage */
+                    actionTag = "Renommé";
+                    break;
+                case ST_ACTION_ERROR:
+                    iconColor = COLOR_RED;
+                    actionTag = "Erreur";
+                    break;
+                case ST_ACTION_METADATA:
+                    iconColor = COLOR_AMBER;
+                    actionTag = "Métadonnées";
+                    break;
+                case ST_ACTION_RECEIVE:
+                default:
+                    iconColor = COLOR_GREEN;         /* Vert reception */
+                    actionTag = "Reçu";
+                    break;
+            }
+
+            if (f->is_error) iconColor = COLOR_RED;
+
             HBRUSH hStatusB = CreateSolidBrush(iconColor);
             SelectObject(hdc, hStatusB);
             SelectObject(hdc, GetStockObject(NULL_PEN));
@@ -460,16 +492,24 @@ static void render_flyout(FlyoutWindow* flyout, HDC hdc) {
             SelectObject(hdc, flyout->hFontRegular);
             SetTextColor(hdc, COLOR_TEXT_WHITE);
 
-            char displayName[64];
-            strncpy(displayName, f->filename, 58);
-            displayName[58] = '\0';
+            char displayName[96];
+            if (f->action_type == ST_ACTION_RENAME && f->old_filename[0]) {
+                snprintf(displayName, sizeof(displayName), "%s → %s", f->old_filename, f->filename);
+            } else {
+                strncpy(displayName, f->filename, sizeof(displayName) - 1);
+                displayName[sizeof(displayName) - 1] = '\0';
+            }
             draw_text_utf8(hdc, 46, curY + 3, displayName);
 
             SelectObject(hdc, flyout->hFontSmall);
             SetTextColor(hdc, COLOR_TEXT_MUTED);
 
-            char metaStr[80];
-            snprintf(metaStr, sizeof(metaStr), "%s  •  %s", f->folder, f->time_str);
+            char metaStr[128];
+            if (f->is_error && f->error_msg[0]) {
+                snprintf(metaStr, sizeof(metaStr), "[%s] %s • %s", actionTag, f->error_msg, f->time_str);
+            } else {
+                snprintf(metaStr, sizeof(metaStr), "[%s] %s • %s", actionTag, f->folder, f->time_str);
+            }
             draw_text_utf8(hdc, 46, curY + 20, metaStr);
 
             curY += 42;

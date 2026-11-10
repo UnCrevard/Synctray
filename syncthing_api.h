@@ -23,15 +23,27 @@ typedef enum {
     ST_STATE_PAUSED
 } SyncthingGlobalState;
 
+/* Type d'action sur un fichier synchronise */
+typedef enum {
+    ST_ACTION_RECEIVE = 0,    /* Reception : telechargement d'un fichier distant */
+    ST_ACTION_SEND,           /* Envoi : creation ou modification locale partagee */
+    ST_ACTION_DELETE,         /* Suppression : fichier supprime */
+    ST_ACTION_RENAME,         /* Renommage : fichier renomme (ancien -> nouveau) */
+    ST_ACTION_METADATA,       /* Metadonnees modifiees */
+    ST_ACTION_ERROR           /* Erreur sur le fichier */
+} SyncthingFileActionType;
+
 /* Detail d'un fichier recent synchronise */
 typedef struct {
     char filename[MAX_ITEM_NAME_LEN];
+    char old_filename[MAX_ITEM_NAME_LEN]; /* Nom d'origine en cas de renommage */
     char folder[MAX_FOLDER_NAME_LEN];
-    char action[16];          /* "update", "delete", "metadata" */
-    int is_error;             /* 1 si erreur sur ce fichier, 0 si succes */
+    char action_label[24];                /* "Reçu", "Envoyé", "Supprimé", "Renommé", "Erreur" */
+    SyncthingFileActionType action_type;
+    int is_error;                         /* 1 si erreur sur ce fichier, 0 si succes */
     char error_msg[128];
-    char time_str[32];        /* "14:23:05" */
-    DWORD timestamp;          /* GetTickCount() de reception */
+    char time_str[32];                    /* "14:23:05" */
+    DWORD timestamp;                      /* GetTickCount() de reception */
 } RecentSyncedFile;
 
 /* Information sur un dossier partage */
@@ -94,6 +106,6 @@ BOOL syncthing_resume(SyncthingClient* client);
 
 /* Acces securise au snapshot pour l'interface graphique */
 void syncthing_copy_snapshot(SyncthingClient* client, SyncthingSnapshot* out_snap);
-void syncthing_add_recent_file(SyncthingClient* client, const char* filename, const char* folder, const char* action, int is_error, const char* err_msg);
+void syncthing_add_recent_file(SyncthingClient* client, const char* filename, const char* old_filename, const char* folder, SyncthingFileActionType action_type, int is_error, const char* err_msg);
 
 #endif /* SYNCTHING_API_H */

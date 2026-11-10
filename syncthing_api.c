@@ -386,10 +386,52 @@ BOOL syncthing_poll_folders(SyncthingClient* client) {
     return TRUE;
 }
 
-void syncthing_add_recent_file(SyncthingClient* client, const char* filename, const char* folder, const char* action, int is_error, const char* err_msg) {
+void syncthing_add_recent_file(SyncthingClient* client, const char* filename, const char* old_filename, const char* folder, SyncthingFileActionType action_type, int is_error, const char* err_msg) {
+    if (!client || !filename || !filename[0]) return;
     EnterCriticalSection(&client->cs_lock);
 
-    /* Decaler les anciens elements */
+    DWORD now = GetTickCount();
+
+    /* 1. Detection intelligente d'un renommage :
+     * Si l'element le plus recent etait une suppression dans le meme dossier (en moins de 3.5s)
+     * et qu'une creation/reception/envoi survient, alors il s'agit d'un RENOMMAGE (suppression + creation).
+     */
+    if (client->snapshot.recent_count > 0 &&
+        (action_type == ST_ACTION_RECEIVE || action_type == ST_ACTION_SEND) &&
+        client->snapshot.recent_files[0].action_type == ST_ACTION_DELETE &&
+        strcmp(client->snapshot.recent_files[0].folder, folder ? folder : "default") == 0 &&
+        (now - client->snapshot.recent_files[0].timestamp) < 3500) {
+
+        RecentSyncedFile* item = &client->snapshot.recent_files[0];
+        strncpy(item->old_filename, item->filename, sizeof(item->old_filename) - 1);
+        strncpy(item->filename, filename, sizeof(item->filename) - 1);
+        item->action_type = ST_ACTION_RENAME;
+        strcpy(item->action_label, "Renommé");
+        item->timestamp = now;
+        LeaveCriticalSection(&client->cs_lock);
+        return;
+    }
+
+    /* 2. Anti-doublon pour le meme fichier dans le meme dossier en moins de 2 secondes */
+    if (client->snapshot.recent_count > 0 &&
+        strcmp(client->snapshot.recent_files[0].filename, filename) == 0 &&
+        strcmp(client->snapshot.recent_files[0].folder, folder ? folder : "default") == 0 &&
+        (now - client->snapshot.recent_files[0].timestamp) < 2000) {
+
+        RecentSyncedFile* item = &client->snapshot.recent_files[0];
+        item->action_type = action_type;
+        item->is_error = is_error;
+        if (err_msg && err_msg[0]) strncpy(item->error_msg, err_msg, sizeof(item->error_msg) - 1);
+        if (action_type == ST_ACTION_DELETE) strcpy(item->action_label, "Supprimé");
+        else if (action_type == ST_ACTION_SEND) strcpy(item->action_label, "Envoyé");
+        else if (action_type == ST_ACTION_RENAME) strcpy(item->action_label, "Renommé");
+        else if (action_type == ST_ACTION_ERROR || is_error) strcpy(item->action_label, "Erreur");
+        else strcpy(item->action_label, "Reçu");
+        LeaveCriticalSection(&client->cs_lock);
+        return;
+    }
+
+    /* 3. Decaler les anciens elements */
     int max_keep = client->config.max_recent_files;
     if (max_keep > MAX_RECENT_ITEMS) max_keep = MAX_RECENT_ITEMS;
 
@@ -399,17 +441,34 @@ void syncthing_add_recent_file(SyncthingClient* client, const char* filename, co
 
     /* Inserer en tete */
     RecentSyncedFile* item = &client->snapshot.recent_files[0];
-    strncpy(item->filename, filename, MAX_ITEM_NAME_LEN - 1);
-    item->filename[MAX_ITEM_NAME_LEN - 1] = '\0';
+    memset(item, 0, sizeof(RecentSyncedFile));
 
+    strncpy(item->filename, filename, MAX_ITEM_NAME_LEN - 1);
+    if (old_filename && old_filename[0]) {
+        strncpy(item->old_filename, old_filename, MAX_ITEM_NAME_LEN - 1);
+    }
     strncpy(item->folder, folder ? folder : "default", MAX_FOLDER_NAME_LEN - 1);
-    strncpy(item->action, action ? action : "sync", 15);
+
+    item->action_type = action_type;
     item->is_error = is_error;
+
+    if (action_type == ST_ACTION_DELETE) {
+        strcpy(item->action_label, "Supprimé");
+    } else if (action_type == ST_ACTION_SEND) {
+        strcpy(item->action_label, "Envoyé");
+    } else if (action_type == ST_ACTION_RENAME) {
+        strcpy(item->action_label, "Renommé");
+    } else if (action_type == ST_ACTION_ERROR || is_error) {
+        strcpy(item->action_label, "Erreur");
+        item->action_type = ST_ACTION_ERROR;
+    } else if (action_type == ST_ACTION_METADATA) {
+        strcpy(item->action_label, "Métadonnées");
+    } else {
+        strcpy(item->action_label, "Reçu");
+    }
 
     if (err_msg) {
         strncpy(item->error_msg, err_msg, sizeof(item->error_msg) - 1);
-    } else {
-        item->error_msg[0] = '\0';
     }
 
     time_t rawtime;
@@ -422,7 +481,7 @@ void syncthing_add_recent_file(SyncthingClient* client, const char* filename, co
         strcpy(item->time_str, "maintenant");
     }
 
-    item->timestamp = GetTickCount();
+    item->timestamp = now;
 
     if (client->snapshot.recent_count < max_keep) {
         client->snapshot.recent_count++;
@@ -433,10 +492,13 @@ void syncthing_add_recent_file(SyncthingClient* client, const char* filename, co
 
 int syncthing_poll_events(SyncthingClient* client, HWND hNotifyWnd, UINT wmFileSynced, UINT wmSyncError, UINT wmSyncState) {
     static char buf[BUFFER_SIZE_LARGE];
-    char path[128];
+    char path[256];
 
     int since = client->snapshot.last_event_id;
-    snprintf(path, sizeof(path), "/rest/events?since=%d&limit=30&timeout=%d", since, client->config.event_timeout_sec);
+    /* On demande explicitement LocalChangeDetected et RemoteChangeDetected en plus des evenements standards */
+    snprintf(path, sizeof(path),
+             "/rest/events?events=ItemFinished,LocalChangeDetected,RemoteChangeDetected,ItemStarted,StateChanged,FolderCompletion&since=%d&limit=30&timeout=%d",
+             since, client->config.event_timeout_sec);
 
     if (!syncthing_http_get(client, path, buf, sizeof(buf), client->config.event_timeout_sec + 5)) {
         return -1;
@@ -457,7 +519,6 @@ int syncthing_poll_events(SyncthingClient* client, HWND hNotifyWnd, UINT wmFileS
         /* Extraire l'ID */
         const char* id_ptr = NULL;
         int ev_id = 0;
-        /* Chercher en arriere ou en avant pour "id" */
         const char* obj_start = p;
         while (obj_start > buf && *obj_start != '{') obj_start--;
 
@@ -470,7 +531,67 @@ int syncthing_poll_events(SyncthingClient* client, HWND hNotifyWnd, UINT wmFileS
         const char* data_ptr = NULL;
         json_find_key(p, "data", &data_ptr);
 
-        if (strcmp(ev_type, "ItemFinished") == 0 && data_ptr) {
+        if (strcmp(ev_type, "LocalChangeDetected") == 0 && data_ptr) {
+            char item_name[MAX_ITEM_NAME_LEN] = {0};
+            char folder_name[MAX_FOLDER_NAME_LEN] = {0};
+            char action_str[32] = {0};
+            const char* val = NULL;
+
+            if (json_find_key(data_ptr, "path", &val)) json_extract_string(val, item_name, sizeof(item_name));
+            else if (json_find_key(data_ptr, "item", &val)) json_extract_string(val, item_name, sizeof(item_name));
+
+            if (json_find_key(data_ptr, "label", &val)) json_extract_string(val, folder_name, sizeof(folder_name));
+            else if (json_find_key(data_ptr, "folder", &val)) json_extract_string(val, folder_name, sizeof(folder_name));
+
+            if (json_find_key(data_ptr, "action", &val)) json_extract_string(val, action_str, sizeof(action_str));
+
+            if (item_name[0]) {
+                SyncthingFileActionType actType = ST_ACTION_SEND;
+                if (strcmp(action_str, "deleted") == 0 || strcmp(action_str, "delete") == 0) {
+                    actType = ST_ACTION_DELETE;
+                }
+                syncthing_add_recent_file(client, item_name, NULL, folder_name, actType, 0, NULL);
+                if (hNotifyWnd) {
+                    SyncthingFileActionType finalType = actType;
+                    EnterCriticalSection(&client->cs_lock);
+                    if (client->snapshot.recent_count > 0) {
+                        finalType = client->snapshot.recent_files[0].action_type;
+                    }
+                    LeaveCriticalSection(&client->cs_lock);
+                    PostMessageA(hNotifyWnd, wmFileSynced, (WPARAM)finalType, 0);
+                }
+            }
+        } else if (strcmp(ev_type, "RemoteChangeDetected") == 0 && data_ptr) {
+            char item_name[MAX_ITEM_NAME_LEN] = {0};
+            char folder_name[MAX_FOLDER_NAME_LEN] = {0};
+            char action_str[32] = {0};
+            const char* val = NULL;
+
+            if (json_find_key(data_ptr, "path", &val)) json_extract_string(val, item_name, sizeof(item_name));
+            else if (json_find_key(data_ptr, "item", &val)) json_extract_string(val, item_name, sizeof(item_name));
+
+            if (json_find_key(data_ptr, "label", &val)) json_extract_string(val, folder_name, sizeof(folder_name));
+            else if (json_find_key(data_ptr, "folder", &val)) json_extract_string(val, folder_name, sizeof(folder_name));
+
+            if (json_find_key(data_ptr, "action", &val)) json_extract_string(val, action_str, sizeof(action_str));
+
+            if (item_name[0]) {
+                SyncthingFileActionType actType = ST_ACTION_RECEIVE;
+                if (strcmp(action_str, "deleted") == 0 || strcmp(action_str, "delete") == 0) {
+                    actType = ST_ACTION_DELETE;
+                }
+                syncthing_add_recent_file(client, item_name, NULL, folder_name, actType, 0, NULL);
+                if (hNotifyWnd) {
+                    SyncthingFileActionType finalType = actType;
+                    EnterCriticalSection(&client->cs_lock);
+                    if (client->snapshot.recent_count > 0) {
+                        finalType = client->snapshot.recent_files[0].action_type;
+                    }
+                    LeaveCriticalSection(&client->cs_lock);
+                    PostMessageA(hNotifyWnd, wmFileSynced, (WPARAM)finalType, 0);
+                }
+            }
+        } else if (strcmp(ev_type, "ItemFinished") == 0 && data_ptr) {
             char item_name[MAX_ITEM_NAME_LEN] = {0};
             char folder_name[MAX_FOLDER_NAME_LEN] = {0};
             char action[32] = {0};
@@ -487,14 +608,36 @@ int syncthing_poll_events(SyncthingClient* client, HWND hNotifyWnd, UINT wmFileS
             }
 
             if (item_name[0]) {
-                syncthing_add_recent_file(client, item_name, folder_name, action, has_error, err_buf);
+                SyncthingFileActionType actType = ST_ACTION_RECEIVE;
+                if (has_error) {
+                    actType = ST_ACTION_ERROR;
+                } else if (strcmp(action, "delete") == 0 || strcmp(action, "deleted") == 0) {
+                    actType = ST_ACTION_DELETE;
+                } else if (strcmp(action, "metadata") == 0) {
+                    actType = ST_ACTION_METADATA;
+                } else {
+                    /* Si le debit d'upload est significatif, c'est un envoi */
+                    if (client->snapshot.upload_rate_bps > client->snapshot.download_rate_bps &&
+                        client->snapshot.upload_rate_bps > 1000) {
+                        actType = ST_ACTION_SEND;
+                    } else {
+                        actType = ST_ACTION_RECEIVE;
+                    }
+                }
 
-                /* Notifier la fenetre principale pour afficher l'infobulle Windows si active */
+                syncthing_add_recent_file(client, item_name, NULL, folder_name, actType, has_error, err_buf);
+
                 if (hNotifyWnd) {
                     if (has_error) {
                         PostMessageA(hNotifyWnd, wmSyncError, 0, (LPARAM)0);
                     } else {
-                        PostMessageA(hNotifyWnd, wmFileSynced, 0, (LPARAM)0);
+                        SyncthingFileActionType finalType = actType;
+                        EnterCriticalSection(&client->cs_lock);
+                        if (client->snapshot.recent_count > 0) {
+                            finalType = client->snapshot.recent_files[0].action_type;
+                        }
+                        LeaveCriticalSection(&client->cs_lock);
+                        PostMessageA(hNotifyWnd, wmFileSynced, (WPARAM)finalType, (LPARAM)0);
                     }
                 }
             }

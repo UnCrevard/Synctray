@@ -17,11 +17,20 @@
 #define BUBBLE_WIDTH  340
 #define BUBBLE_HEIGHT 74
 
+typedef enum {
+    BUBBLE_TYPE_RECEIVE = 0,   /* Vert : Fichier reçu (flèche bas / coche) */
+    BUBBLE_TYPE_SEND,          /* Bleu cyan : Fichier envoyé (flèche haut) */
+    BUBBLE_TYPE_DELETE,        /* Rouge orangé : Fichier supprimé (croix) */
+    BUBBLE_TYPE_RENAME,        /* Violet : Fichier renommé (flèche double) */
+    BUBBLE_TYPE_ERROR          /* Rouge : Erreur de synchronisation (!) */
+} BubbleType;
+
 typedef struct {
     HWND hWnd;
     HINSTANCE hInstance;
     char title[128];
     char message[256];
+    BubbleType type;
     int is_error;
     HFONT hFontTitle;
     HFONT hFontText;
@@ -34,7 +43,7 @@ BOOL ui_bubble_init(InfoBubble* bubble, HINSTANCE hInst);
 void ui_bubble_cleanup(InfoBubble* bubble);
 
 /* Afficher la bulle discrete (sans polluer le centre de notifications) */
-void ui_bubble_show(InfoBubble* bubble, const char* title, const char* message, int is_error, UINT duration_ms);
+void ui_bubble_show(InfoBubble* bubble, const char* title, const char* message, BubbleType type, UINT duration_ms);
 
 /* Masquer la bulle */
 void ui_bubble_hide(InfoBubble* bubble);

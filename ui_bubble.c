@@ -116,8 +116,43 @@ static LRESULT CALLBACK BubbleWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
             DeleteObject(hBgBrush);
             DeleteObject(hBorderPen);
 
+            /* Selection des couleurs et glyphes selon le type d'action */
+            COLORREF badgeColor = RGB(34, 197, 94);   /* Vert par defaut (Reception) */
+            COLORREF titleColor = RGB(74, 222, 128);
+            const WCHAR* glyphW = L"\x2193";          /* Fleche bas pour Reception */
+
+            if (b) {
+                switch (b->type) {
+                    case BUBBLE_TYPE_SEND:
+                        badgeColor = RGB(14, 165, 233);   /* Bleu ciel pour Envoi */
+                        titleColor = RGB(56, 189, 248);
+                        glyphW = L"\x2191";               /* Fleche haut */
+                        break;
+                    case BUBBLE_TYPE_DELETE:
+                        badgeColor = RGB(239, 68, 68);    /* Rouge corbeille pour Suppression */
+                        titleColor = RGB(248, 113, 113);
+                        glyphW = L"\x2715";               /* Croix Unicode */
+                        break;
+                    case BUBBLE_TYPE_RENAME:
+                        badgeColor = RGB(168, 85, 247);   /* Violet pour Renommage */
+                        titleColor = RGB(192, 132, 252);
+                        glyphW = L"\x21c4";               /* Double fleche droite-gauche */
+                        break;
+                    case BUBBLE_TYPE_ERROR:
+                        badgeColor = RGB(220, 38, 38);    /* Rouge vif pour Erreur */
+                        titleColor = RGB(248, 113, 113);
+                        glyphW = L"!";
+                        break;
+                    case BUBBLE_TYPE_RECEIVE:
+                    default:
+                        badgeColor = RGB(34, 197, 94);    /* Vert emeraude pour Reception */
+                        titleColor = RGB(74, 222, 128);
+                        glyphW = L"\x2193";               /* Fleche bas */
+                        break;
+                }
+            }
+
             /* Badge colore a gauche (icone) */
-            COLORREF badgeColor = (b && b->is_error) ? RGB(239, 68, 68) : RGB(18, 136, 255);
             HBRUSH hBadgeBrush = CreateSolidBrush(badgeColor);
             SelectObject(hdcMem, hBadgeBrush);
             SelectObject(hdcMem, GetStockObject(NULL_PEN));
@@ -138,13 +173,12 @@ static LRESULT CALLBACK BubbleWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
                 MultiByteToWideChar(CP_UTF8, 0, b->message, -1, wMessage, 512);
             }
 
-            /* Glyphe interieur du badge en Unicode pur : coche L'\x2713' ou '!' */
+            /* Glyphe interieur du badge en Unicode pur */
             SetBkMode(hdcMem, TRANSPARENT);
             SetTextColor(hdcMem, RGB(255, 255, 255));
             if (b && b->hFontBadge) {
                 HFONT hOldF = (HFONT)SelectObject(hdcMem, b->hFontBadge);
                 RECT rcBadge = {12, 16, 46, 50};
-                const WCHAR* glyphW = (b && b->is_error) ? L"!" : L"\x2713";
                 DrawTextW(hdcMem, glyphW, -1, &rcBadge, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
                 SelectObject(hdcMem, hOldF);
             }
@@ -152,7 +186,7 @@ static LRESULT CALLBACK BubbleWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
             /* Titre en gras avec DrawTextW */
             if (b && b->hFontTitle) {
                 HFONT hOldF = (HFONT)SelectObject(hdcMem, b->hFontTitle);
-                SetTextColor(hdcMem, (b && b->is_error) ? RGB(248, 113, 113) : RGB(248, 250, 252));
+                SetTextColor(hdcMem, titleColor);
                 RECT rcTitle = {56, 12, rc.right - 12, 32};
                 DrawTextW(hdcMem, wTitle, -1, &rcTitle,
                           DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
@@ -246,10 +280,11 @@ void ui_bubble_cleanup(InfoBubble* bubble) {
     g_activeBubble = NULL;
 }
 
-void ui_bubble_show(InfoBubble* bubble, const char* title, const char* message, int is_error, UINT duration_ms) {
+void ui_bubble_show(InfoBubble* bubble, const char* title, const char* message, BubbleType type, UINT duration_ms) {
     if (!bubble || !bubble->hWnd) return;
 
-    bubble->is_error = is_error;
+    bubble->type = type;
+    bubble->is_error = (type == BUBBLE_TYPE_ERROR);
     strncpy(bubble->title, title ? title : "Syncthing", sizeof(bubble->title) - 1);
     bubble->title[sizeof(bubble->title) - 1] = '\0';
 
