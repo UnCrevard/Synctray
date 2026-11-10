@@ -208,9 +208,15 @@ static void calculate_flyout_position(POINT ptClick, int* out_x, int* out_y) {
 void ui_flyout_toggle(FlyoutWindow* flyout) {
     if (!flyout || !flyout->hWnd) return;
 
-    if (flyout->isVisible) {
+    DWORD now = GetTickCount();
+
+    /* Si l'interface est deja visible OU vient tout juste de perdre le focus suite au clic
+     * sur l'icone du tray (dans les 350 ms), l'intention de l'utilisateur est de la FERMER.
+     * On la masque proprement et on ne la rouvre pas. */
+    if (flyout->isVisible || (flyout->lastDeactivateTick > 0 && (now - flyout->lastDeactivateTick) < 350)) {
         ShowWindow(flyout->hWnd, SW_HIDE);
         flyout->isVisible = 0;
+        flyout->lastDeactivateTick = 0;
         return;
     }
 
@@ -228,6 +234,7 @@ void ui_flyout_toggle(FlyoutWindow* flyout) {
     ShowWindow(flyout->hWnd, SW_SHOW);
     SetForegroundWindow(flyout->hWnd);
     flyout->isVisible = 1;
+    flyout->lastDeactivateTick = 0;
 
     InvalidateRect(flyout->hWnd, NULL, FALSE);
 }
@@ -547,6 +554,7 @@ static LRESULT CALLBACK FlyoutWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
 
         case WM_ACTIVATE: {
             if (LOWORD(wParam) == WA_INACTIVE && flyout && flyout->isVisible) {
+                flyout->lastDeactivateTick = GetTickCount();
                 ShowWindow(hWnd, SW_HIDE);
                 flyout->isVisible = 0;
             }

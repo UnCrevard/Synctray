@@ -16,6 +16,7 @@ typedef struct {
     HINSTANCE hInstance;
     SyncthingClient* pClient;
     int isVisible;
+    DWORD lastDeactivateTick;
     RECT btnPauseRect;
     RECT btnWebUIRect;
     int isHoverPause;
