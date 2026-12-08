@@ -98,7 +98,7 @@ BOOL config_load(AppConfig* cfg) {
         strcpy(exe_path, ".\\");
     }
 
-    snprintf(cfg->config_path, MAX_PATH_LEN, "%sconfig.ini", exe_path);
+    snprintf(cfg->config_path, MAX_PATH_LEN, "%ssynctray.ini", exe_path);
 
     /* Verifier si le fichier existe, sinon creer le template par defaut */
     DWORD attrib = GetFileAttributesA(cfg->config_path);

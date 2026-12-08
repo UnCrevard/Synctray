@@ -16,5 +16,5 @@ index.html
 *.json
 *.ts
 
-config.ini
+*.ini
 *.o

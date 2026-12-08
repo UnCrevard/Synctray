@@ -10,7 +10,7 @@ SRCS = $(wildcard *.c)
 OBJS = $(SRCS:.c=.o) resource.o
 
 CFLAGS = -O2 -Wall -Wextra -std=c99 -D_WIN32_WINNT=0x0601
-LDFLAGS = -mwindows -s
+LDFLAGS = -mwindows -s -static
 LIBS = -lwininet -lcomctl32 -lgdi32 -luser32 -lshell32
 
 all: $(TARGET)
